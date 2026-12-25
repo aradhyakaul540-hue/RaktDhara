@@ -17,6 +17,7 @@ import math
 import config
 from db import get_db, parse_date, parse_dt
 from outbox import send_message
+import response_score
 from tokens import create_action_token
 
 
@@ -66,21 +67,11 @@ def next_eligible_donation_date(last_donation_date, gender: str | None) -> date 
 
 
 def _past_response_score(donor_id: int, cur) -> float:
-    """Neutral 0.5 for new donors; accepted/(accepted+declined+expired) for returning donors."""
-    cur.execute(
-        """
-        SELECT status, response FROM alerts
-        WHERE donor_id = %s AND status IN ('ACCEPTED', 'DECLINED', 'EXPIRED', 'ARRIVED', 'DONATED')
-        """,
-        (donor_id,),
-    )
-    rows = cur.fetchall()
-    if not rows:
-        return config.NEW_DONOR_PAST_RESPONSE
-    positive = sum(
-        1 for r in rows if (r.get("response") == "YES" or r.get("status") in ("ACCEPTED", "ARRIVED", "DONATED"))
-    )
-    return positive / len(rows)
+    """
+    Estimate from past alerts (NOT AI), computed by response_score.py.
+    Brand-new donors score exactly 0.5.
+    """
+    return float(response_score.get_donor_estimate(donor_id, cur=cur)["past_response"])
 
 
 def _rest_score(last_alerted_at, now: datetime) -> float:

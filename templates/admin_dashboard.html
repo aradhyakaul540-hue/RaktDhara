@@ -184,12 +184,15 @@
             <th>Location<input class="filter-input" data-column="8" placeholder="Filter"></th>
             <th>Last Donation<input class="filter-input" data-column="9" placeholder="Filter"></th>
             <th>Available<input class="filter-input" data-column="10" placeholder="Filter"></th>
+            <th>Reply / Turn-up<br><small class="text-secondary fw-normal">estimate from past alerts</small></th>
             <th>Status</th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
+          {% set donor_estimates = compute_donor_estimates(donors) %}
           {% for d in donors %}
+            {% set est = donor_estimates.get(d.id) %}
             <tr>
               <td>{{ loop.index }}</td>
               <td><strong>{{ d.full_name }}</strong></td>
@@ -202,6 +205,13 @@
               <td>{{ d.current_location or '—' }}</td>
               <td>{{ d.last_donation_date or 'Never' }}</td>
               <td>{{ 'Yes' if d.available else 'No' }}</td>
+              <td style="white-space:nowrap;">
+                {% if est %}
+                  <div class="small">Reply: <strong>{{ (est.reply_chance * 100)|round(0)|int }}%</strong></div>
+                  <div class="small">Turn-up: <strong>{{ (est.turn_up_chance * 100)|round(0)|int }}%</strong></div>
+                  <div class="small text-secondary">score {{ '%.2f'|format(est.past_response) }} ({{ est.total_outcomes }})</div>
+                {% else %}—{% endif %}
+              </td>
               <td>
                 {% if d.verified %}<span class="badge bg-success">VERIFIED</span>{% else %}<span class="badge bg-warning text-dark">UNVERIFIED</span>{% endif %}
                 {% if d.deferred_until %}<div class="small text-warning">Def: {{ d.deferred_until }}</div>{% endif %}
@@ -222,7 +232,7 @@
               </td>
             </tr>
           {% else %}
-            <tr><td colspan="13" class="text-center text-secondary">No donors found.</td></tr>
+            <tr><td colspan="14" class="text-center text-secondary">No donors found.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -381,7 +391,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const searchInput = document.getElementById("globalDonorSearch");
   const bloodFilter = document.getElementById("bloodFilter");
   const filterInputs = document.querySelectorAll("#donorTable .filter-input");
-  const EXPECTED_COLS = 13;
+  const EXPECTED_COLS = 14;
 
   function applyDonorFilters() {
     const globalValue = searchInput.value.trim().toLowerCase();
@@ -434,7 +444,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
   document.getElementById("exportDonorsBtn").addEventListener("click", () => {
     const rows = [];
-    const headers = ["#", "Name", "DOB", "Blood", "Email", "Phone", "Gender", "Weight", "Location", "Last Donation", "Available", "Status"];
+    const headers = ["#", "Name", "DOB", "Blood", "Email", "Phone", "Gender", "Weight", "Location", "Last Donation", "Available", "Estimate From Past Alerts", "Status"];
     rows.push(headers.map(csvEscape).join(","));
     donorTable.querySelectorAll("tbody tr").forEach(row => {
       if (row.style.display === "none" || row.cells.length < EXPECTED_COLS) return;
