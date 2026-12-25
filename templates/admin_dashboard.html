@@ -81,6 +81,7 @@
           </tr>
         </thead>
         <tbody>
+          {% set fraud_flags = compute_fraud_flags(blood_requests) %}
           {% for req in blood_requests %}
             <tr>
               <td><strong>{{ req.ticket_id }}</strong><br><small class="text-secondary">{{ req.created_at }}</small></td>
@@ -94,6 +95,14 @@
                 </span>
                 <div class="small text-secondary">Wave {{ req.current_wave or 0 }} · {{ req.current_radius_km or 10 }} km</div>
                 {% if req.escalation_reason %}<div class="small text-warning">{{ req.escalation_reason }}</div>{% endif %}
+                {% if req.status == 'PENDING_VERIFICATION' and fraud_flags.get(req.id) %}
+                  <div class="mt-1 p-1 rounded border border-warning bg-warning bg-opacity-10">
+                    <span class="badge bg-warning text-dark">REVIEW FLAG</span>
+                    {% for reason in fraud_flags.get(req.id) %}
+                      <div class="small text-warning mt-1">{{ reason }}</div>
+                    {% endfor %}
+                  </div>
+                {% endif %}
               </td>
               <td>{{ req.verified_by or '—' }}</td>
               <td style="min-width:260px;">

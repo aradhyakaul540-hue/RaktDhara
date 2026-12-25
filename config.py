@@ -106,6 +106,16 @@ MATCH_WAVE_TIMEOUT_SECONDS = int(
 )
 
 # ---------------------------------------------------------------------------
+# Feature 3: Fraud & Duplicate Detection Limits (Rules Only — Never Auto-Reject)
+# ---------------------------------------------------------------------------
+FRAUD_LIMITS = {
+    "duplicate_window_hours": int(os.environ.get("FRAUD_DUPLICATE_WINDOW_HOURS", "24")),
+    "rate_window_hours": int(os.environ.get("FRAUD_RATE_WINDOW_HOURS", "24")),
+    "contact_rate_limit": int(os.environ.get("FRAUD_CONTACT_RATE_LIMIT", "3")),
+    "max_units_before_flag": int(os.environ.get("FRAUD_MAX_UNITS_BEFORE_FLAG", "4")),
+}
+
+# ---------------------------------------------------------------------------
 # Phase 2: LLM Request Intake Settings
 # ---------------------------------------------------------------------------
 LLM_API_URL = os.environ.get("LLM_API_URL", "https://api.openai.com/v1/chat/completions")

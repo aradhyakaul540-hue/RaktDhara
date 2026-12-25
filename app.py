@@ -47,7 +47,9 @@ app.secret_key = config.SECRET_KEY
 
 # Feature blueprints
 from insights_routes import insights_bp
+from fraud import fraud_bp
 app.register_blueprint(insights_bp)
+app.register_blueprint(fraud_bp)
 
 # Admin credentials (env-driven; ephemeral random password if unset in DEMO_MODE)
 ADMIN_EMAIL = config.ADMIN_EMAIL
