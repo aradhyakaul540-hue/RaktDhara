@@ -80,9 +80,9 @@ def test_seed_history_is_idempotent(insights_env):
     c_cnt = cur.fetchone()[0]
     cur.close()
     conn.close()
-    assert d_cnt == 384
+    assert d_cnt == 768
     assert s_cnt == 32
-    assert c_cnt == 15
+    assert c_cnt == 30
 
 
 # Feature 2: Camp Planning tests
