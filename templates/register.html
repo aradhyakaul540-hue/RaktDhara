@@ -382,10 +382,20 @@ body.light-theme .team-contact a{color:#16333b!important;background:rgba(0,120,1
                 </label>
                 <textarea id="aiIntakeText" class="form-control form-control-sm mb-2" rows="2"
                   placeholder="Phone numbers & patient names are stripped before any AI API call..."></textarea>
-                <div class="d-flex gap-2 align-items-center">
+                <div class="d-flex gap-2 align-items-center mb-2">
                   <button type="button" id="aiIntakeBtn" class="btn btn-info btn-sm fw-bold">Extract to Form</button>
                   <span id="aiIntakeStatus" class="small" style="color:var(--muted)">Review extracted fields before submitting.</span>
                 </div>
+                <hr class="border-secondary border-opacity-25 my-2">
+                <label class="form-label small fw-bold mb-1" for="slipUploadInput">
+                  Upload requisition slip (JPG/PNG, max 5 MB)
+                </label>
+                <div class="small text-warning mb-1">Demo: upload sample slips only. (Deleted right after reading.)</div>
+                <div class="d-flex gap-2 align-items-center">
+                  <input type="file" id="slipUploadInput" accept=".jpg,.jpeg,.png,image/jpeg,image/png" class="form-control form-control-sm">
+                  <button type="button" id="slipUploadBtn" class="btn btn-warning btn-sm fw-bold text-nowrap">Read Slip</button>
+                </div>
+                <div id="slipUploadStatus" class="small mt-1" style="color:var(--muted)"></div>
               </div>
 
               <form method="POST" action="/request_blood" class="confetti-form" id="requestBloodForm">
@@ -774,6 +784,23 @@ document.addEventListener('DOMContentLoaded', () => {
   updateSteps();
 
   // Phase 2: AI Intake parser (human reviews before submitting)
+  function fillRequestForm(ex) {
+    if (ex.blood_group) document.getElementById('req_blood_group').value = ex.blood_group;
+    if (ex.component) document.getElementById('req_component').value = ex.component;
+    if (ex.units) document.getElementById('req_units').value = ex.units;
+    if (ex.hospital) {
+      document.getElementById('req_hospital').value = ex.hospital;
+      if (!document.getElementById('req_location').value) {
+        document.getElementById('req_location').value = ex.hospital;
+      }
+    }
+    if (ex.needed_by) {
+      document.getElementById('req_needed_by').value = ex.needed_by.length === 10
+        ? ex.needed_by + 'T12:00'
+        : ex.needed_by.replace(' ', 'T');
+    }
+  }
+
   document.getElementById('aiIntakeBtn')?.addEventListener('click', async () => {
     const text = document.getElementById('aiIntakeText').value.trim();
     const statusEl = document.getElementById('aiIntakeStatus');
@@ -790,27 +817,41 @@ document.addEventListener('DOMContentLoaded', () => {
         statusEl.textContent = data.error || 'AI intake unavailable — please fill the form manually.';
         return;
       }
-      const ex = data.extracted;
-      if (ex.blood_group) document.getElementById('req_blood_group').value = ex.blood_group;
-      if (ex.component) document.getElementById('req_component').value = ex.component;
-      if (ex.units) document.getElementById('req_units').value = ex.units;
-      if (ex.hospital) {
-        document.getElementById('req_hospital').value = ex.hospital;
-        if (!document.getElementById('req_location').value) {
-          document.getElementById('req_location').value = ex.hospital;
-        }
-      }
-      if (ex.needed_by) {
-        document.getElementById('req_needed_by').value = ex.needed_by.length === 10
-          ? ex.needed_by + 'T12:00'
-          : ex.needed_by.replace(' ', 'T');
-      }
-      const missing = (ex.missing_fields || []).join(', ');
+      fillRequestForm(data.extracted);
+      const missing = (data.extracted.missing_fields || []).join(', ');
       statusEl.textContent = missing
         ? 'Extracted! Please review and fill missing fields: ' + missing
         : 'All fields extracted! Please review before submitting.';
     } catch (err) {
       statusEl.textContent = 'AI intake failed — please fill the form manually.';
+    }
+  });
+
+  // Feature 5: Requisition Slip Reading (fills form for human review; never auto-submits)
+  document.getElementById('slipUploadBtn')?.addEventListener('click', async () => {
+    const input = document.getElementById('slipUploadInput');
+    const statusEl = document.getElementById('slipUploadStatus');
+    if (!input.files || !input.files[0]) {
+      statusEl.textContent = 'Please select a JPG or PNG sample slip (max 5 MB).';
+      return;
+    }
+    const fd = new FormData();
+    fd.append('slip', input.files[0]);
+    statusEl.textContent = 'Reading slip...';
+    try {
+      const resp = await fetch('/intake/slip', { method: 'POST', body: fd });
+      const data = await resp.json();
+      if (!data.ok || !data.extracted) {
+        statusEl.textContent = data.error || 'Could not read slip — please fill the form manually.';
+        return;
+      }
+      fillRequestForm(data.extracted);
+      const missing = (data.extracted.missing_fields || []).join(', ');
+      statusEl.textContent = missing
+        ? 'Slip read (upload deleted). Please review & fill missing fields: ' + missing
+        : 'Slip read (upload deleted). Please review all fields before submitting.';
+    } catch (err) {
+      statusEl.textContent = 'Slip reader failed — please fill the form manually.';
     }
   });
 });
