@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='logo_circular.ico') }}">
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Donor Helpdesk — RaktDhara</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background:#07121a; color:#eef5f7; font-family: system-ui, -apple-system, sans-serif; min-height:100vh; }
+    .chat-shell { max-width:780px; margin:32px auto; background:#0d1c26; border:1px solid rgba(255,255,255,.1); border-radius:18px; padding:24px; }
+    .msg-log { min-height:220px; max-height:420px; overflow-y:auto; display:flex; flex-direction:column; gap:12px; padding:12px; background:#07131b; border-radius:12px; border:1px solid rgba(255,255,255,.06); }
+    .bubble-user { align-self:flex-end; background:#c80f2e; color:#fff; padding:10px 14px; border-radius:14px 14px 2px 14px; max-width:80%; }
+    .bubble-bot { align-self:flex-start; background:#142836; color:#e6f2f6; padding:12px 14px; border-radius:14px 14px 14px 2px; max-width:88%; border:1px solid rgba(255,255,255,.08); }
+  </style>
+</head>
+<body>
+<div class="container px-3">
+  <div class="chat-shell shadow-lg">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div>
+        <h3 class="mb-0 fw-bold text-danger">Donor Helpdesk (Offline FAQ)</h3>
+        <small class="text-secondary">
+          No LLM used · No conversations stored · Answers marked <strong>{{ approval_status }}</strong>
+        </small>
+      </div>
+      <div class="d-flex gap-2">
+        <a href="{{ url_for('home') }}" class="btn btn-outline-light btn-sm">Home</a>
+        <a href="{{ url_for('appointments_page') }}" class="btn btn-outline-info btn-sm">Appointments</a>
+      </div>
+    </div>
+
+    <div class="alert alert-warning py-2 small mb-3">
+      For symptoms or personal medical eligibility, please always contact <strong>{{ blood_centre_name }}</strong> at <strong>{{ blood_centre_phone }}</strong>.
+    </div>
+
+    <div id="chatLog" class="msg-log mb-3">
+      <div class="bubble-bot">
+        Ask a question in <strong>English, Hindi, or Hinglish</strong> (e.g., <em>"How long does blood donation take?"</em> or <em>"अपॉइंटमेंट कैसे बुक करें?"</em>).
+      </div>
+      {% if question and reply %}
+        <div class="bubble-user">{{ question }}</div>
+        <div class="bubble-bot">
+          <div>{{ reply.answer_en }}</div>
+          <hr class="border-secondary border-opacity-25 my-2">
+          <div>{{ reply.answer_hi }}</div>
+          {% if not reply.matched %}
+            <div class="mt-2 small text-warning">Contact: {{ reply.phone }}</div>
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+
+    <form id="helpdeskForm" method="POST" action="{{ url_for('helpdesk.helpdesk_page') }}" class="d-flex gap-2">
+      <input type="text" id="questionInput" name="question" class="form-control"
+             placeholder="Type your question (English / Hindi / Hinglish)..." autocomplete="off" required>
+      <button type="submit" class="btn btn-danger fw-bold px-4">Ask</button>
+    </form>
+
+    <div class="mt-3 small text-secondary">
+      Note: Chat history exists only in your browser tab and disappears on refresh. Nothing is saved on the server.
+    </div>
+  </div>
+</div>
+
+<script>
+document.getElementById("helpdeskForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = document.getElementById("questionInput");
+  const log = document.getElementById("chatLog");
+  const q = input.value.trim();
+  if (!q) return;
+
+  const userDiv = document.createElement("div");
+  userDiv.className = "bubble-user";
+  userDiv.textContent = q;
+  log.appendChild(userDiv);
+  input.value = "";
+
+  const botDiv = document.createElement("div");
+  botDiv.className = "bubble-bot";
+  try {
+    const resp = await fetch("/helpdesk/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: q })
+    });
+    const data = await resp.json();
+    const en = document.createElement("div");
+    en.textContent = data.answer_en;
+    const hr = document.createElement("hr");
+    hr.className = "border-secondary border-opacity-25 my-2";
+    const hi = document.createElement("div");
+    hi.textContent = data.answer_hi;
+    botDiv.appendChild(en);
+    botDiv.appendChild(hr);
+    botDiv.appendChild(hi);
+    if (!data.matched && data.phone) {
+      const ph = document.createElement("div");
+      ph.className = "mt-2 small text-warning";
+      ph.textContent = "Contact: " + data.phone;
+      botDiv.appendChild(ph);
+    }
+  } catch (err) {
+    botDiv.textContent = "Offline error. Please call {{ blood_centre_phone }}.";
+  }
+  log.appendChild(botDiv);
+  log.scrollTop = log.scrollHeight;
+});
+</script>
+</body>
+</html>

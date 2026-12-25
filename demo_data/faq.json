@@ -1,0 +1,242 @@
+[
+  {
+    "id": "faq_01",
+    "approved": false,
+    "questions": [
+      "How long does blood donation take?",
+      "रक्तदान में कितना समय लगता है?",
+      "blood donation mein kitna time lagta hai"
+    ],
+    "keywords": ["long", "time", "duration", "minutes", "समय", "कितना", "kitna", "der"],
+    "answer_en": "Usually the visit takes about 45 to 60 minutes including registration, screening, and rest; the actual blood collection takes around 8 to 10 minutes. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "पंजीकरण, जांच और आराम सहित पूरी प्रक्रिया में आमतौर पर 45 से 60 मिनट लगते हैं; रक्त लेने में लगभग 8 से 10 मिनट लगते हैं। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_02",
+    "approved": false,
+    "questions": [
+      "How often can I donate whole blood?",
+      "मैं कितनी बार रक्तदान कर सकता हूँ?",
+      "kitne din baad dubara blood donate kar sakte hain"
+    ],
+    "keywords": ["often", "gap", "interval", "again", "90", "120", "कितनी", "बार", "dubara", "baad", "days"],
+    "answer_en": "General guideline used in this demo is 90 days for men and 120 days for women between whole blood donations, subject to blood centre screening. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "इस डेमो के सामान्य दिशानिर्देशों के अनुसार पुरुषों के लिए 90 दिन और महिलाओं के लिए 120 दिन का अंतर रखा जाता है, अंतिम निर्णय रक्त केंद्र की जांच के बाद होगा। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_03",
+    "approved": false,
+    "questions": [
+      "What are the blood centre timings?",
+      "ब्लड सेंटर कब खुलता है?",
+      "blood bank timing aur hours kya hain"
+    ],
+    "keywords": ["hours", "timing", "timings", "open", "close", "schedule", "समय", "कब", "खुलता", "khulta"],
+    "answer_en": "Please check the Appointments page for available slots or call the blood centre desk for current visiting hours. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "उपलब्ध स्लॉट के लिए अपॉइंटमेंट पेज देखें या वर्तमान समय जानने के लिए ब्लड सेंटर डेस्क पर कॉल करें। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_04",
+    "approved": false,
+    "questions": [
+      "What should I eat before donating blood?",
+      "रक्तदान से पहले क्या खाना चाहिए?",
+      "blood donate karne se pehle kya khaye"
+    ],
+    "keywords": ["eat", "food", "meal", "breakfast", "before", "खाना", "पहले", "khaye", "khana", "pehle"],
+    "answer_en": "Have a light, healthy meal and drink plenty of water before coming for donation. Avoid donating on an empty stomach. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "रक्तदान से पहले हल्का, पौष्टिक भोजन लें और पर्याप्त पानी पिएं। खाली पेट रक्तदान न करें। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_05",
+    "approved": false,
+    "questions": [
+      "What should I do after donating blood?",
+      "रक्तदान के बाद क्या करना चाहिए?",
+      "donation ke baad kya care karni chahiye"
+    ],
+    "keywords": ["after", "aftercare", "rest", "bandage", "care", "बाद", "आराम", "baad", "dhyan"],
+    "answer_en": "Rest for 10 to 15 minutes, have refreshments, drink plenty of fluids, keep the bandage on for a few hours, and avoid heavy lifting for the day. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "10 से 15 मिनट आराम करें, जलपान लें, पर्याप्त तरल पदार्थ पिएं, कुछ घंटों तक पट्टी लगी रहने दें और उस दिन भारी सामान न उठाएं। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_06",
+    "approved": false,
+    "questions": [
+      "How do I book an appointment?",
+      "अपॉइंटमेंट कैसे बुक करें?",
+      "slot ya appointment kaise book kare"
+    ],
+    "keywords": ["book", "booking", "appointment", "slot", "बुक", "अपॉइंटमेंट", "स्लॉट", "kaise"],
+    "answer_en": "Open the Appointments page, complete the brief non-saved self-check, choose an open time slot, and click Book Slot while logged in. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "अपॉइंटमेंट पेज खोलें, सेल्फ-चेक पूरा करें, खाली स्लॉट चुनें और लॉग इन रहते हुए बुक स्लॉट पर क्लिक करें। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_07",
+    "approved": false,
+    "questions": [
+      "How can I cancel or reschedule my appointment?",
+      "अपॉइंटमेंट रद्द या रीशेड्यूल कैसे करें?",
+      "booking cancel ya change kaise kare"
+    ],
+    "keywords": ["cancel", "reschedule", "change", "booking", "रद्द", "बदलें", "cancel"],
+    "answer_en": "Go to your Donor Dashboard under My Appointments to cancel, or contact the blood centre coordinator to move your booking to another slot. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "अपॉइंटमेंट रद्द करने के लिए डैशबोर्ड में माई अपॉइंटमेंट्स पर जाएं या नया समय लेने के लिए कोऑर्डिनेटर से संपर्क करें। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_08",
+    "approved": false,
+    "questions": [
+      "What should I bring to the blood centre?",
+      "ब्लड सेंटर पर क्या लेकर जाना चाहिए?",
+      "donation ke liye kya document lana hoga"
+    ],
+    "keywords": ["bring", "carry", "document", "id", "card", "लेकर", "दस्तावेज", "lana", "proof"],
+    "answer_en": "Please carry a valid government photo ID as required by the blood centre staff. RaktDhara does not store Aadhaar numbers online. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "कृपया रक्त केंद्र के निर्देशानुसार एक वैध फोटो पहचान पत्र साथ लाएं। रक्तधारा ऑनलाइन आधार नंबर संग्रहित नहीं करता। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_09",
+    "approved": false,
+    "questions": [
+      "Does RaktDhara share my phone number publicly?",
+      "क्या रक्तधारा मेरा फोन नंबर सार्वजनिक रूप से दिखाता है?",
+      "mera phone number sabko dikhega kya"
+    ],
+    "keywords": ["privacy", "phone", "public", "number", "share", "निजता", "सार्वजनिक", "फोन", "dikhega"],
+    "answer_en": "No. The public notice board hides requester names and phone numbers. Sensitive fields like Aadhaar and medical history are not collected here. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "नहीं। पब्लिक नोटिस बोर्ड पर नाम और फोन नंबर नहीं दिखाए जाते। आधार और मेडिकल हिस्ट्री यहाँ संग्रहित नहीं की जाती। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_10",
+    "approved": false,
+    "questions": [
+      "Why didn't I get an alert for a blood request?",
+      "मुझे रक्त अनुरोध का अलर्ट क्यों नहीं मिला?",
+      "mujhe blood request alert kyun nahi aaya"
+    ],
+    "keywords": ["alert", "notification", "why", "receive", "अलर्ट", "क्यों", "nahi", "aaya", "cooldown"],
+    "answer_en": "Alerts go only after coordinator verification to compatible, available, non-deferred donors who meet the donation interval and 24-hour alert cooldown within 10–50 km. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "अलर्ट केवल कोऑर्डिनेटर सत्यापन के बाद 10–50 किमी के भीतर योग्य, उपलब्ध और 24 घंटे से अधिक समय से अलर्ट न पाए दाताओं को भेजे जाते हैं। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_11",
+    "approved": false,
+    "questions": [
+      "Which blood groups can receive O negative blood?",
+      "ओ नेगेटिव खून किसे दिया जा सकता है?",
+      "o negative kisko donate kar sakta hai"
+    ],
+    "keywords": ["o-", "o negative", "universal", "receive", "ओ नेगेटिव", "किसे", "kisko"],
+    "answer_en": "For red cells, O negative can generally be matched to all blood groups, so the system tries to reserve O negative donors for O negative patients first. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "रेड सेल्स के लिए ओ नेगेटिव लगभग सभी ब्लड ग्रुप से मेल खा सकता है, इसलिए सिस्टम पहले समान ब्लड ग्रुप को प्राथमिकता देता है। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_12",
+    "approved": false,
+    "questions": [
+      "How do I check my blood request ticket status?",
+      "मैं अपने टिकट का स्टेटस कैसे देखूं?",
+      "ticket status kaise check kare"
+    ],
+    "keywords": ["ticket", "status", "track", "check", "टिकट", "स्टेटस", "track", "tkt"],
+    "answer_en": "Visit the Donor Status page (/donor_status) and enter your Ticket ID (e.g. TKT-XXXXXXXX) to view the latest request status. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "डोनर स्टेटस पेज (/donor_status) पर जाएं और अपनी टिकट आईडी (जैसे TKT-XXXXXXXX) दर्ज करें। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_13",
+    "approved": false,
+    "questions": [
+      "How do platelet or plasma requests work?",
+      "प्लेटलेट या प्लाज्मा अनुरोध कैसे पूरे होते हैं?",
+      "platelet ya plasma request kaise handle hoti hai"
+    ],
+    "keywords": ["platelet", "platelets", "plasma", "ffp", "rdp", "sdp", "प्लेटलेट", "प्लाज्मा"],
+    "answer_en": "Platelet and plasma requests are routed directly to the blood centre coordinator instead of automated red-cell donor alerts. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "प्लेटलेट और प्लाज्मा अनुरोध स्वचालित अलर्ट के बजाय सीधे ब्लड सेंटर कोऑर्डिनेटर को भेजे जाते हैं। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_14",
+    "approved": false,
+    "questions": [
+      "What is a camp QR code?",
+      "कैंप क्यूआर कोड क्या है?",
+      "camp qr code kya hota hai"
+    ],
+    "keywords": ["camp", "qr", "code", "scan", "कैंप", "क्यूआर", "स्कैन"],
+    "answer_en": "Scanning a camp QR code opens the booking page directly for that specific blood donation camp so donors can pick a slot quickly. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "कैंप क्यूआर कोड स्कैन करने से सीधे उस कैंप के अपॉइंटमेंट स्लॉट का पेज खुलता है। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_15",
+    "approved": false,
+    "questions": [
+      "Why did my accept link say already used or expired?",
+      "मेरा स्वीकार लिंक अमान्य या उपयोग किया हुआ क्यों बता रहा है?",
+      "accept link expired ya already used kyun aa raha hai"
+    ],
+    "keywords": ["accept", "decline", "link", "expired", "used", "token", "लिंक", "अमान्य", "समाप्त"],
+    "answer_en": "For security, every Accept/Decline link is signed, time-limited, and works only once. Check the latest message or contact the coordinator if needed. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "सुरक्षा के लिए हर स्वीकार/अस्वीकार लिंक केवल एक बार और सीमित समय के लिए काम करता है। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_16",
+    "approved": false,
+    "questions": [
+      "Can I get a donation certificate?",
+      "क्या मुझे रक्तदान प्रमाण पत्र मिलेगा?",
+      "blood donation certificate milega kya"
+    ],
+    "keywords": ["certificate", "card", "proof", "प्रमाण", "पत्र", "milega"],
+    "answer_en": "Please ask the blood centre reception at the time of donation regarding certificates or donor cards. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "प्रमाण पत्र या डोनर कार्ड के बारे में कृपया रक्तदान के समय रक्त केंद्र रिसेप्शन से पूछें। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_17",
+    "approved": false,
+    "questions": [
+      "How much blood is taken during donation?",
+      "रक्तदान में कितना खून लिया जाता है?",
+      "ek baar mein kitna blood liya jata hai"
+    ],
+    "keywords": ["much", "volume", "ml", "quantity", "amount", "खून", "मात्रा", "kitna", "unit"],
+    "answer_en": "Blood collection volume is decided by the blood centre staff (typically around 350 ml or 450 ml for standard whole blood donation). [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "रक्त की मात्रा रक्त केंद्र के कर्मचारी तय करते हैं (सामान्यतः लगभग 350 मिली या 450 मिली)। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_18",
+    "approved": false,
+    "questions": [
+      "What happens after I decline a request?",
+      "अगर मैं अनुरोध अस्वीकार कर दूं तो क्या होता है?",
+      "decline karne ke baad kya hota hai"
+    ],
+    "keywords": ["decline", "reject", "no", "skip", "अस्वीकार", "मना", "mana", "nahi"],
+    "answer_en": "If you decline, the system immediately moves on and alerts the next eligible donor automatically—no penalty is applied. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "यदि आप अस्वीकार करते हैं, तो सिस्टम तुरंत अगले योग्य दाता को स्वचालित रूप से अलर्ट भेजता है। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_19",
+    "approved": false,
+    "questions": [
+      "How do I reset my password?",
+      "मैं अपना पासवर्ड कैसे रीसेट करूं?",
+      "password bhul gaya reset kaise kare"
+    ],
+    "keywords": ["password", "forgot", "reset", "login", "पासवर्ड", "रीसेट", "bhul", "gaya"],
+    "answer_en": "Click Forgot Password on the login page (/reset_password) to receive a one-time reset OTP. In demo mode, check /outbox. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "लॉगिन पेज पर फॉरगॉट पासवर्ड (/reset_password) पर क्लिक करके ओटीपी प्राप्त करें। डेमो मोड में /outbox देखें। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  },
+  {
+    "id": "faq_20",
+    "approved": false,
+    "questions": [
+      "Is my data safe on RaktDhara?",
+      "क्या रक्तधारा पर मेरा डेटा सुरक्षित है?",
+      "raktdhara pe data safe hai kya"
+    ],
+    "keywords": ["safe", "secure", "security", "data", "सुरक्षित", "डेटा", "safe"],
+    "answer_en": "Passwords are hashed, response links are single-use signed tokens, and sensitive fields like Aadhaar and medical history are intentionally removed in this demo. [PENDING BLOOD CENTRE APPROVAL]",
+    "answer_hi": "पासवर्ड हैश किए जाते हैं, रिस्पॉन्स लिंक एक बार उपयोग होने वाले टोकन हैं, और आधार व मेडिकल हिस्ट्री हटा दी गई है। [रक्त केंद्र की स्वीकृति लंबित / PENDING BLOOD CENTRE APPROVAL]"
+  }
+]
