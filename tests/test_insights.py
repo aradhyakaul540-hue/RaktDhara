@@ -83,3 +83,73 @@ def test_seed_history_is_idempotent(insights_env):
     assert d_cnt == 384
     assert s_cnt == 32
     assert c_cnt == 15
+
+
+# Feature 2: Camp Planning tests
+def test_camp_suggestions_show_month_and_count(insights_env):
+    insights_env.post("/admin", data={"email": "coordinator@test.invalid", "password": "TestAdmin@2026!"})
+    resp = insights_env.get("/admin/insights")
+    assert resp.status_code == 200
+    html = resp.data.decode("utf-8")
+    assert "Camp Planning Suggestions" in html
+    assert "Demo Engineering College" in html
+    assert "January" in html
+    assert "Create camp slot" in html
+
+
+def test_create_camp_slot_generates_qr_and_blocks_duplicate_place_date(insights_env):
+    # Logged-out POST redirects to /admin
+    unauth = insights_env.post(
+        "/admin/insights/create_camp_slot",
+        data={"place": "Demo University Campus", "start_time": "2027-01-15T10:00", "capacity": "20"},
+        follow_redirects=False,
+    )
+    assert unauth.status_code == 302
+    assert "/admin" in unauth.headers["Location"]
+
+    # Log in as coordinator
+    insights_env.post("/admin", data={"email": "coordinator@test.invalid", "password": "TestAdmin@2026!"})
+
+    # Create camp slot
+    r1 = insights_env.post(
+        "/admin/insights/create_camp_slot",
+        data={"place": "Demo University Campus", "start_time": "2027-01-15T10:00", "capacity": "20"},
+        follow_redirects=True,
+    )
+    assert r1.status_code == 200
+    html1 = r1.data.decode("utf-8")
+    assert "Camp slot created" in html1
+
+    # Extract generated camp_code from DB and verify QR page loads
+    conn = db_mod.get_db()
+    cur = conn.cursor(dictionary=True)
+    cur.execute("SELECT camp_code, capacity FROM slots WHERE place = %s", ("Demo University Campus",))
+    slots = cur.fetchall()
+    cur.close()
+    conn.close()
+    assert len(slots) == 1
+    camp_code = slots[0]["camp_code"]
+    assert camp_code
+    assert slots[0]["capacity"] == 20
+
+    qr_resp = insights_env.get(f"/camp/{camp_code}")
+    assert qr_resp.status_code == 200
+    assert b"<svg" in qr_resp.data
+    assert camp_code.encode() in qr_resp.data
+
+    # Duplicate same place + same date MUST be blocked
+    r2 = insights_env.post(
+        "/admin/insights/create_camp_slot",
+        data={"place": "Demo University Campus", "start_time": "2027-01-15T14:30", "capacity": "15"},
+        follow_redirects=True,
+    )
+    assert r2.status_code == 200
+    assert "Blocked duplicate" in r2.data.decode("utf-8")
+
+    # Still only 1 slot in DB
+    conn = db_mod.get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT COUNT(*) FROM slots WHERE place = %s", ("Demo University Campus",))
+    assert cur.fetchone()[0] == 1
+    cur.close()
+    conn.close()
