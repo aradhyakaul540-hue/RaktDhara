@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='logo_circular.ico') }}">
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Demo Outbox — RaktDhara</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background:#07121a; color:#eef5f7; font-family: system-ui, -apple-system, sans-serif; }
+    .card-msg { background:#0e1e28; border:1px solid rgba(255,255,255,.1); border-radius:14px; }
+    pre { white-space:pre-wrap; word-break:break-word; color:#d8e7ec; margin:0; font-family:inherit; }
+    .pill { font-size:.75rem; font-weight:700; padding:.25rem .6rem; border-radius:999px; }
+  </style>
+</head>
+<body>
+<div class="container py-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+      <h2 class="mb-0 text-danger fw-bold">Demo Outbox</h2>
+      <small class="text-secondary">DEMO MODE: No real emails or SMS are sent. Click signed single-use links below to test.</small>
+    </div>
+    <div class="d-flex gap-2">
+      <a href="{{ url_for('home') }}" class="btn btn-outline-light btn-sm">Home</a>
+      <a href="{{ url_for('appointments_page') }}" class="btn btn-outline-info btn-sm">Appointments</a>
+      <a href="{{ url_for('admin_dashboard') }}" class="btn btn-warning btn-sm">Admin</a>
+      <a href="{{ url_for('outbox_view') }}" class="btn btn-danger btn-sm">Refresh</a>
+    </div>
+  </div>
+
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    {% for cat in ['', 'ALERT', 'OTP', 'ACCOUNT', 'AFTERCARE', 'CHECKIN', 'STAFF_FLAG', 'ELIGIBILITY_REMINDER', 'ESCALATION', 'APPOINTMENT', 'REMINDER', 'NOTIFICATION'] %}
+      <a href="{{ url_for('outbox_view', category=cat or None) }}"
+         class="btn btn-sm {{ 'btn-danger' if (active_category or '') == cat else 'btn-outline-secondary' }}">
+        {{ cat or 'ALL' }}
+      </a>
+    {% endfor %}
+  </div>
+
+  {% if messages %}
+    <div class="d-flex flex-column gap-3">
+      {% for m in messages %}
+        <div class="card-msg p-3">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+            <div>
+              <span class="pill bg-info text-dark me-2">{{ m.category }}</span>
+              <strong class="fs-6">{{ m.subject }}</strong>
+            </div>
+            <small class="text-secondary">{{ m.created_at }}</small>
+          </div>
+          <div class="small text-secondary mb-2">To: <span class="text-light">{{ m.recipient }}</span></div>
+          <pre class="p-2 rounded bg-black bg-opacity-25">{{ m.body }}</pre>
+          {% if m.links %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+              {% for lnk in m.links %}
+                <a href="{{ lnk.url }}" class="btn btn-sm btn-{{ lnk.style or 'primary' }}">{{ lnk.label }}</a>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="alert alert-secondary">No messages in the outbox yet.</div>
+  {% endif %}
+</div>
+</body>
+</html>

@@ -1,1112 +1,445 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <link rel="icon" type="image/x-icon"
-      href="{{ url_for('static', filename='logo_circular.ico') }}">
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>RaktDhara — Admin Control Center</title>
-
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='logo_circular.ico') }}">
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>RaktDhara — Coordinator Control Center</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-
   <style>
-    * { box-sizing: border-box; }
-
-    body {
-      margin: 0;
-      font-family: 'Montserrat', sans-serif;
-      background:
-        radial-gradient(circle at 0% 0%, rgba(255, 50, 70, .16), transparent 32%),
-        radial-gradient(circle at 100% 100%, rgba(255, 210, 50, .10), transparent 30%),
-        #090b12;
-      color: #fff;
-      min-height: 100vh;
-      overflow-x: hidden;
-    }
-
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 1000;
-      min-height: 82px;
-      padding: 12px 25px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 20px;
-      background: rgba(9, 11, 18, .94);
-      backdrop-filter: blur(18px);
-      border-bottom: 1px solid rgba(255,255,255,.12);
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      min-width: 0;
-    }
-
-    .brand img {
-      width: 55px;
-      height: 55px;
-      object-fit: cover;
-      border-radius: 14px;
-      flex: 0 0 auto;
-    }
-
-    .brand-title {
-      font-size: 1.4rem;
-      font-weight: 800;
-      white-space: nowrap;
-    }
-
-    .brand-title span { color: #ffdc45; }
-
-    .admin-label {
-      color: #9297a5;
-      font-size: .72rem;
-      letter-spacing: 1.2px;
-      margin-top: 3px;
-    }
-
-    .dashboard {
-      width: min(1900px, 100%);
-      margin: auto;
-      padding: 25px;
-    }
-
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(180px, 1fr));
-      gap: 18px;
-      margin-bottom: 25px;
-    }
-
-    .stat-card,
-    .panel {
-      background: rgba(255,255,255,.055);
-      border: 1px solid rgba(255,255,255,.11);
-      backdrop-filter: blur(16px);
-      box-shadow: 0 16px 45px rgba(0,0,0,.22);
-    }
-
-    .stat-card {
-      border-radius: 20px;
-      padding: 20px;
-      transition: transform .2s, border-color .2s;
-    }
-
-    .stat-card:hover {
-      transform: translateY(-4px);
-      border-color: rgba(255,255,255,.24);
-    }
-
-    .stat-icon { font-size: 1.9rem; }
-    .stat-title {
-      color: #a8acb7;
-      font-size: .78rem;
-      margin-top: 9px;
-      letter-spacing: .5px;
-    }
-    .stat-number {
-      font-size: 2rem;
-      font-weight: 800;
-      margin-top: 2px;
-    }
-
-    .cyan { color: #20dfff; }
-    .green { color: #00e889; }
-    .yellow { color: #ffd84d; }
-    .red { color: #ff4d5a; }
-
-    .panel {
-      border-radius: 22px;
-      padding: 22px;
-      margin-bottom: 25px;
-    }
-
-    .panel-title {
-      font-size: 1.2rem;
-      font-weight: 800;
-    }
-
-    .panel-subtitle {
-      color: #858b99;
-      font-size: .78rem;
-      margin-top: 3px;
-    }
-
-    .toolbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      gap: 15px;
-      flex-wrap: wrap;
-    }
-
-    .search-box {
-      display: flex;
-      gap: 9px;
-      flex-wrap: wrap;
-      align-items: center;
-    }
-
-    .search-box input,
-    .search-box select {
-      height: 44px;
-      min-width: 190px;
-      padding: 9px 13px;
-      border-radius: 11px;
-      border: 1px solid rgba(255,255,255,.15);
-      background: #20232d;
-      color: #fff;
-      outline: none;
-    }
-
-    .search-box select { min-width: 180px; }
-    .search-box input::placeholder { color: #9297a5; }
-    .search-box input:focus,
-    .search-box select:focus {
-      border-color: #20dfff;
-      box-shadow: 0 0 0 3px rgba(32,223,255,.10);
-    }
-
-    .table-container {
-      width: 100%;
-      max-height: 650px;
-      overflow: auto;
-      border-radius: 14px;
-      border: 1px solid rgba(255,255,255,.08);
-      margin-top: 16px;
-    }
-
-    #donorTable {
-      width: max-content;
-      min-width: 2800px;
-      table-layout: fixed;
-      margin: 0;
-      color: #fff;
-    }
-
-    #donorTable th,
-    #donorTable td {
-      vertical-align: middle;
-      border-color: rgba(255,255,255,.08) !important;
-    }
-
-    #donorTable thead th {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      background: #171a23 !important;
-      color: #fff !important;
-      padding: 11px 9px;
-      font-size: .78rem;
-      font-weight: 700;
-      white-space: normal;
-      vertical-align: top;
-    }
-
-    #donorTable tbody td {
-      background: #11141b !important;
-      color: #e9ebef !important;
-      padding: 13px 10px;
-      font-size: .79rem;
-      word-break: break-word;
-    }
-
-    #donorTable tbody tr:hover td {
-      background: #1a1e27 !important;
-    }
-
-    .filter-input {
-      display: block;
-      width: 100%;
-      min-width: 70px;
-      height: 30px;
-      margin-top: 8px;
-      padding: 4px 7px;
-      border: 1px solid #414756;
-      border-radius: 7px;
-      background: #252936;
-      color: #fff;
-      font-size: .68rem;
-      outline: none;
-    }
-
-    .filter-input::placeholder { color: #858b99; }
-    .filter-input:focus {
-      border-color: #20dfff;
-      box-shadow: 0 0 0 2px rgba(32,223,255,.08);
-    }
-
-    #donorTable th:nth-child(1),  #donorTable td:nth-child(1)  { width: 55px; }
-    #donorTable th:nth-child(2),  #donorTable td:nth-child(2)  { width: 180px; }
-    #donorTable th:nth-child(3),  #donorTable td:nth-child(3)  { width: 125px; }
-    #donorTable th:nth-child(4),  #donorTable td:nth-child(4)  { width: 105px; }
-    #donorTable th:nth-child(5),  #donorTable td:nth-child(5)  { width: 245px; }
-    #donorTable th:nth-child(6),  #donorTable td:nth-child(6)  { width: 145px; }
-    #donorTable th:nth-child(7),  #donorTable td:nth-child(7)  { width: 75px; }
-    #donorTable th:nth-child(8),  #donorTable td:nth-child(8)  { width: 105px; }
-    #donorTable th:nth-child(9),  #donorTable td:nth-child(9)  { width: 95px; }
-    #donorTable th:nth-child(10), #donorTable td:nth-child(10) { width: 170px; }
-    #donorTable th:nth-child(11), #donorTable td:nth-child(11) { width: 170px; }
-    #donorTable th:nth-child(12), #donorTable td:nth-child(12) { width: 180px; }
-    #donorTable th:nth-child(13), #donorTable td:nth-child(13) { width: 190px; }
-    #donorTable th:nth-child(14), #donorTable td:nth-child(14) { width: 190px; }
-    #donorTable th:nth-child(15), #donorTable td:nth-child(15) { width: 180px; }
-    #donorTable th:nth-child(16), #donorTable td:nth-child(16) { width: 230px; }
-    #donorTable th:nth-child(17), #donorTable td:nth-child(17) { width: 125px; }
-    #donorTable th:nth-child(18), #donorTable td:nth-child(18) { width: 360px; }
-
-    .blood-badge {
-      display: inline-block;
-      padding: 6px 10px;
-      border-radius: 9px;
-      background: rgba(255, 55, 75, .15);
-      color: #ff6672;
-      font-weight: 800;
-    }
-
-    .badge-verified,
-    .badge-unverified {
-      display: inline-block;
-      padding: 6px 10px;
-      border-radius: 18px;
-      font-size: .7rem;
-      font-weight: 800;
-      white-space: nowrap;
-    }
-
-    .badge-verified {
-      background: #00a968;
-      color: #fff;
-    }
-
-    .badge-unverified {
-      background: #ffb300;
-      color: #111;
-    }
-
-    .action-btn {
-      margin: 2px;
-      border-radius: 8px;
-      font-size: .7rem;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-
-    .empty-state {
-      padding: 30px;
-      text-align: center;
-      color: #7f8593;
-    }
-
-    .table-container:not(#donorContainer) table {
-      min-width: 900px;
-      color: #fff;
-    }
-
-    .table-container:not(#donorContainer) thead th {
-      background: #171a23 !important;
-      color: #fff !important;
-      position: sticky;
-      top: 0;
-      z-index: 5;
-      white-space: nowrap;
-    }
-
-    .table-container:not(#donorContainer) tbody td {
-      background: #11141b !important;
-      color: #e9ebef !important;
-      border-color: rgba(255,255,255,.08) !important;
-      vertical-align: middle;
-    }
-
-    .response-item {
-      padding: 6px 0;
-      border-bottom: 1px solid rgba(255,255,255,.06);
-    }
-
-    .response-item:last-child { border-bottom: 0; }
-
-    .modal-content {
-      background: #151820;
-      color: #fff;
-      border: 1px solid rgba(255,255,255,.13);
-      border-radius: 20px;
-    }
-
-    .modal-header,
-    .modal-footer {
-      border-color: rgba(255,255,255,.10);
-    }
-
-    .detail-row {
-      display: grid;
-      grid-template-columns: 220px 1fr;
-      gap: 20px;
-      padding: 11px 0;
-      border-bottom: 1px solid rgba(255,255,255,.07);
-    }
-
-    .detail-key {
-      color: #8f95a2;
-      font-weight: 700;
-    }
-
-    .detail-value {
-      color: #f2f3f5;
-      word-break: break-word;
-    }
-
-    ::-webkit-scrollbar { width: 9px; height: 9px; }
-    ::-webkit-scrollbar-track { background: #0d0f15; }
-    ::-webkit-scrollbar-thumb {
-      background: #424754;
-      border-radius: 20px;
-    }
-
-    @media (max-width: 900px) {
-      .stats-grid { grid-template-columns: repeat(2, 1fr); }
-      .dashboard { padding: 14px; }
-      .brand-title { font-size: 1.05rem; }
-      .admin-label { display: none; }
-    }
-
-    @media (max-width: 550px) {
-      .stats-grid { grid-template-columns: 1fr; }
-      .topbar { padding: 10px 14px; }
-      .brand img { width: 46px; height: 46px; }
-      .panel { padding: 14px; }
-      .search-box { width: 100%; }
-      .search-box input,
-      .search-box select,
-      .search-box button { width: 100%; }
-      .detail-row { grid-template-columns: 1fr; gap: 4px; }
-    }
+    body { background:#07121a; color:#eef5f7; font-family: system-ui, -apple-system, sans-serif; }
+    .panel { background:#0d1c26; border:1px solid rgba(255,255,255,.09); border-radius:16px; padding:20px; margin-bottom:22px; }
+    .stat-card { background:#10222f; border:1px solid rgba(255,255,255,.08); border-radius:14px; padding:16px; text-align:center; }
+    .stat-num { font-size:1.9rem; font-weight:800; }
+    .blood-badge { background:#c80f2e; color:#fff; padding:2px 8px; border-radius:999px; font-weight:700; font-size:.8rem; }
+    .table { color:#e2edf1; }
+    .table thead th { background:#132836; color:#9eb5be; font-size:.78rem; text-transform:uppercase; white-space:nowrap; }
+    .table td { background:#0d1c26; border-color:rgba(255,255,255,.07); font-size:.84rem; vertical-align:middle; }
+    .filter-input { width:100%; min-width:80px; margin-top:4px; font-size:.75rem; background:#09151d; color:#fff; border:1px solid rgba(255,255,255,.15); border-radius:6px; padding:2px 6px; }
+    .detail-row { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid rgba(255,255,255,.08); gap:16px; }
+    .detail-key { color:#88a4af; font-weight:600; }
   </style>
 </head>
-
 <body>
-
-<header class="topbar">
-  <div class="brand">
-    <img src="{{ url_for('static', filename='images/logo.jpeg') }}" alt="RaktDhara">
-    <div>
-      <div class="brand-title">Rakt<span>Dhara</span> — Admin Control Center</div>
-      <div class="admin-label">BLOOD DONATION MANAGEMENT SYSTEM</div>
+<header class="border-bottom border-secondary border-opacity-25 py-3 mb-4" style="background:#050e14;">
+  <div class="container-fluid px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="d-flex align-items-center gap-3">
+      <img src="{{ url_for('static', filename='images/logo.jpeg') }}" alt="Logo" width="44" height="44" class="rounded-circle object-fit-cover">
+      <div>
+        <h4 class="mb-0 fw-bold">Rakt<span class="text-danger">Dhara</span> Coordinator Control Center</h4>
+        <small class="text-secondary">No Aadhaar, health history, medicines, or travel history stored. Final screening happens at the blood centre.</small>
+      </div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      {% if demo_mode %}
+        <a href="{{ url_for('outbox_view') }}" class="btn btn-info btn-sm fw-bold">Demo Outbox</a>
+      {% endif %}
+      <a href="{{ url_for('appointments_page') }}" class="btn btn-outline-info btn-sm">Appointments</a>
+      <a href="{{ url_for('admin_feedback') }}" class="btn btn-outline-light btn-sm">Feedback Page</a>
+      <a href="{{ url_for('admin_logout') }}" class="btn btn-danger btn-sm">Logout</a>
     </div>
   </div>
-
-  <a href="{{ url_for('admin_logout') }}" class="btn btn-outline-light">
-    Logout
-  </a>
 </header>
 
-<main class="dashboard">
-
+<main class="container-fluid px-4 pb-5">
   {% with messages = get_flashed_messages(with_categories=true) %}
-    {% if messages %}
-      {% for category, msg in messages %}
-        <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
-          {{ msg }}
-          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-        </div>
-      {% endfor %}
-    {% endif %}
+    {% for category, msg in messages %}
+      <div class="alert alert-{{ category }} alert-dismissible fade show">
+        {{ msg }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+      </div>
+    {% endfor %}
   {% endwith %}
 
-  <!-- ===================== STATISTICS ===================== -->
-
-  <div class="stats-grid">
-
-    <div class="stat-card">
-      <div class="stat-icon">👥</div>
-      <div class="stat-title">TOTAL DONORS</div>
-      <div class="stat-number cyan">{{ donors|length }}</div>
+  {% if flagged_count > 0 %}
+    <div class="alert alert-danger fw-bold">
+      ⚠️ {{ flagged_count }} donor post-donation check-in(s) reported "NO" and require direct staff follow-up! (See Follow-Ups section below.)
     </div>
+  {% endif %}
 
-    <div class="stat-card">
-      <div class="stat-icon">✅</div>
-      <div class="stat-title">VERIFIED DONORS</div>
-      <div class="stat-number green">{{ donors|selectattr('verified')|list|length }}</div>
-    </div>
-
-    <div class="stat-card">
-      <div class="stat-icon">⚠️</div>
-      <div class="stat-title">UNVERIFIED DONORS</div>
-      <div class="stat-number yellow">{{ donors|rejectattr('verified')|list|length }}</div>
-    </div>
-
-    <div class="stat-card">
-      <div class="stat-icon">🩸</div>
-      <div class="stat-title">BLOOD REQUESTS</div>
-      <div class="stat-number red">{{ blood_requests|length }}</div>
-    </div>
-
-    <div class="stat-card">
-      <div class="stat-icon">💬</div>
-      <div class="stat-title">USER FEEDBACK</div>
-      <div class="stat-number yellow">{{ feedbacks|length }}</div>
-    </div>
-
+  <!-- STATS -->
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-md-2"><div class="stat-card"><div class="small text-secondary">TOTAL DONORS</div><div class="stat-num text-info">{{ donors|length }}</div></div></div>
+    <div class="col-6 col-md-2"><div class="stat-card"><div class="small text-secondary">VERIFIED</div><div class="stat-num text-success">{{ donors|selectattr('verified')|list|length }}</div></div></div>
+    <div class="col-6 col-md-2"><div class="stat-card"><div class="small text-secondary">REQUESTS</div><div class="stat-num text-danger">{{ blood_requests|length }}</div></div></div>
+    <div class="col-6 col-md-2"><div class="stat-card"><div class="small text-secondary">APPOINTMENTS</div><div class="stat-num text-primary">{{ appointments|length }}</div></div></div>
+    <div class="col-6 col-md-2"><div class="stat-card"><div class="small text-secondary">STAFF FLAGS</div><div class="stat-num text-warning">{{ flagged_count }}</div></div></div>
+    <div class="col-6 col-md-2"><div class="stat-card"><div class="small text-secondary">FEEDBACK</div><div class="stat-num text-light">{{ feedbacks|length }}</div></div></div>
   </div>
 
-  <!-- ===================== DONORS ===================== -->
-
+  <!-- BLOOD REQUESTS & MATCHING WAVES -->
   <section class="panel">
-
-    <div class="toolbar">
-
-      <div>
-        <div class="panel-title">🩸 Registered Donors</div>
-        <div class="panel-subtitle">
-          Complete donor information from the database
-        </div>
-      </div>
-
-      <div class="search-box">
-
-        <input
-          type="text"
-          id="globalDonorSearch"
-          placeholder="🔎 Search all donor fields..."
-          autocomplete="off"
-        >
-
-        <select id="bloodFilter">
-          <option value="">All Blood Groups</option>
-          <option value="A+">A+</option>
-          <option value="A-">A-</option>
-          <option value="B+">B+</option>
-          <option value="B-">B-</option>
-          <option value="AB+">AB+</option>
-          <option value="AB-">AB-</option>
-          <option value="O+">O+</option>
-          <option value="O-">O-</option>
-        </select>
-
-        <button
-          type="button"
-          class="btn btn-success"
-          id="exportDonorsBtn"
-        >
-          📥 Export CSV
-        </button>
-
-      </div>
-
-    </div>
-
-    <div class="table-container" id="donorContainer">
-
-      <table class="table table-sm align-middle" id="donorTable">
-
+    <h5 class="fw-bold text-danger mb-1">Blood Requests & Matching Waves</h5>
+    <p class="small text-secondary mb-3">A request is matched ONLY after coordinator verification. Platelet/Plasma requests escalate directly to the coordinator.</p>
+    <div class="table-responsive">
+      <table class="table table-sm table-bordered">
         <thead>
           <tr>
+            <th>Ticket</th><th>Blood</th><th>Component</th><th>Units</th><th>Hospital / Location</th>
+            <th>Status / Wave</th><th>Verified By</th><th>Alerts (Wave / Response)</th><th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in blood_requests %}
+            <tr>
+              <td><strong>{{ req.ticket_id }}</strong><br><small class="text-secondary">{{ req.created_at }}</small></td>
+              <td><span class="blood-badge">{{ req.blood_group }}</span></td>
+              <td>{{ req.component or 'WHOLE_BLOOD' }}</td>
+              <td>{{ req.units or 1 }}</td>
+              <td>{{ req.hospital or req.location }}<br><small class="text-secondary">{{ req.requester_name }} · {{ req.phone }}</small></td>
+              <td>
+                <span class="badge {{ 'bg-success' if req.status in ('FULFILLED','CLOSED') else ('bg-danger' if req.status == 'ESCALATED' else ('bg-warning text-dark' if req.status == 'PENDING_VERIFICATION' else 'bg-info text-dark')) }}">
+                  {{ req.status }}
+                </span>
+                <div class="small text-secondary">Wave {{ req.current_wave or 0 }} · {{ req.current_radius_km or 10 }} km</div>
+                {% if req.escalation_reason %}<div class="small text-warning">{{ req.escalation_reason }}</div>{% endif %}
+              </td>
+              <td>{{ req.verified_by or '—' }}</td>
+              <td style="min-width:260px;">
+                {% for al in request_alerts.get(req.id, []) %}
+                  <div class="d-flex justify-content-between align-items-center gap-2 border-bottom border-secondary border-opacity-25 py-1">
+                    <span class="small">
+                      W{{ al.wave }} ({{ al.radius_km }}km, score {{ '%.2f'|format(al.score or 0) }})
+                      {{ al.donor_email }} → <strong>{{ al.status }}</strong>
+                    </span>
+                    {% if al.status in ('ACCEPTED', 'ARRIVED') %}
+                      <form method="POST" action="{{ url_for('admin_mark_alert_donated', alert_id=al.id) }}">
+                        <button type="submit" class="btn btn-success btn-sm py-0 px-2">Mark Donated</button>
+                      </form>
+                    {% endif %}
+                  </div>
+                {% else %}
+                  <span class="small text-secondary">No alerts sent</span>
+                {% endfor %}
+              </td>
+              <td style="white-space:nowrap;">
+                <div class="d-flex flex-column gap-1">
+                  {% if req.status == 'PENDING_VERIFICATION' %}
+                    <form method="POST" action="{{ url_for('admin_verify_request', req_id=req.id) }}">
+                      <button type="submit" class="btn btn-success btn-sm w-100">Verify & Match</button>
+                    </form>
+                  {% elif req.status in ('VERIFIED', 'MATCHING') %}
+                    <form method="POST" action="{{ url_for('admin_advance_wave', req_id=req.id) }}">
+                      <button type="submit" class="btn btn-info btn-sm w-100">Next Wave</button>
+                    </form>
+                  {% endif %}
+                  {% if req.status not in ('CLOSED', 'FULFILLED') %}
+                    <form method="POST" action="{{ url_for('close_ticket', ticket_id=req.id) }}?next=admin_dashboard">
+                      <button type="submit" class="btn btn-secondary btn-sm w-100">Close</button>
+                    </form>
+                  {% endif %}
+                  <form method="POST" action="{{ url_for('admin_delete_request', req_id=req.id) }}" onsubmit="return confirm('Delete this request?');">
+                    <button type="submit" class="btn btn-outline-danger btn-sm w-100">Delete</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="9" class="text-center text-secondary">No blood requests found.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
 
+  <!-- REGISTERED DONORS (13 data columns — no Aadhaar, health, medicines, travel history) -->
+  <section class="panel">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div>
+        <h5 class="fw-bold text-info mb-0">Registered Donors</h5>
+        <small class="text-secondary">Sensitive health/Aadhaar/travel fields removed.</small>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <input type="text" id="globalDonorSearch" class="form-control form-control-sm" style="width:220px;" placeholder="Search all donor fields...">
+        <select id="bloodFilter" class="form-select form-select-sm" style="width:140px;">
+          <option value="">All Blood Groups</option>
+          {% for g in valid_blood_groups %}<option value="{{ g }}">{{ g }}</option>{% endfor %}
+        </select>
+        <button type="button" id="exportDonorsBtn" class="btn btn-success btn-sm">Export CSV</button>
+      </div>
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-sm table-bordered" id="donorTable">
+        <thead>
+          <tr>
             <th>#</th>
-
-            <th>Name
-              <input class="filter-input" data-column="1" placeholder="Filter name">
-            </th>
-
-            <th>DOB
-              <input class="filter-input" data-column="2" placeholder="Filter DOB">
-            </th>
-
-            <th>Blood Group
-              <input class="filter-input" data-column="3" placeholder="Filter">
-            </th>
-
-            <th>Email
-              <input class="filter-input" data-column="4" placeholder="Filter email">
-            </th>
-
-            <th>Phone
-              <input class="filter-input" data-column="5" placeholder="Filter">
-            </th>
-
-            <th>Gender
-              <input class="filter-input" data-column="7" placeholder="Filter">
-            </th>
-
-            <th>Weight
-              <input class="filter-input" data-column="8" placeholder="Filter">
-            </th>
-
-            <th>Aadhar
-              <input class="filter-input" data-column="9" placeholder="Filter">
-            </th>
-
-            <th>WhatsApp
-              <input class="filter-input" data-column="10" placeholder="Filter">
-            </th>
-
-            <th>Travel History
-              <input class="filter-input" data-column="11" placeholder="Filter">
-            </th>
-
-            <th>Current Location
-              <input class="filter-input" data-column="12" placeholder="Filter">
-            </th>
-
-            <th>Health Condition
-              <input class="filter-input" data-column="13" placeholder="Filter">
-            </th>
-
-            <th>Medications
-              <input class="filter-input" data-column="14" placeholder="Filter">
-            </th>
-
-            <th>Permanent Address
-              <input class="filter-input" data-column="15" placeholder="Filter">
-            </th>
-
+            <th>Name<input class="filter-input" data-column="1" placeholder="Filter"></th>
+            <th>DOB<input class="filter-input" data-column="2" placeholder="Filter"></th>
+            <th>Blood<input class="filter-input" data-column="3" placeholder="Filter"></th>
+            <th>Email<input class="filter-input" data-column="4" placeholder="Filter"></th>
+            <th>Phone<input class="filter-input" data-column="5" placeholder="Filter"></th>
+            <th>Gender<input class="filter-input" data-column="6" placeholder="Filter"></th>
+            <th>Weight<input class="filter-input" data-column="7" placeholder="Filter"></th>
+            <th>Location<input class="filter-input" data-column="8" placeholder="Filter"></th>
+            <th>Last Donation<input class="filter-input" data-column="9" placeholder="Filter"></th>
+            <th>Available<input class="filter-input" data-column="10" placeholder="Filter"></th>
             <th>Status</th>
             <th>Actions</th>
-
           </tr>
         </thead>
-
         <tbody>
-
-          {% for student in donors %}
-          <tr>
-
-            <td>{{ loop.index }}</td>
-
-            <td><strong>{{ student.get('full_name', '—') }}</strong></td>
-
-            <td>{{ student.get('dob', '—') }}</td>
-
-            <td>
-              <span class="blood-badge">
-                {{ student.get('blood_group', '—') }}
-              </span>
-            </td>
-
-            <td>{{ student.get('email', '—') }}</td>
-            <td>{{ student.get('phone', '—') }}</td>
-            <td>{{ student.get('gender', '—') }}</td>
-            <td>{{ student.get('weight', '—') }}</td>
-            <td>{{ student.get('aadhar_number', '—') }}</td>
-            <td>{{ student.get('whatsapp_number', '—') }}</td>
-            <td>{{ student.get('travel_history', '—') }}</td>
-            <td>{{ student.get('current_location', '—') }}</td>
-            <td>{{ student.get('health_condition', '—') }}</td>
-            <td>{{ student.get('medications', '—') }}</td>
-            <td>{{ student.get('permanent_address', '—') }}</td>
-
-            <td>
-              {% if student.get('verified') %}
-                <span class="badge-verified">VERIFIED</span>
-              {% else %}
-                <span class="badge-unverified">UNVERIFIED</span>
-              {% endif %}
-            </td>
-
-            <td>
-
-              <button
-                type="button"
-                class="btn btn-primary btn-sm action-btn donor-view-btn"
-                data-donor='{{ student|tojson|forceescape }}'
-              >
-                👁 View
-              </button>
-
-              {% if student.get('verified') %}
-
-                <a
-                  href="{{ url_for('admin_unverify', donor_id=student['id']) }}"
-                  class="btn btn-warning btn-sm action-btn"
-                >
-                  Unverify
-                </a>
-
-              {% else %}
-
-                <a
-                  href="{{ url_for('admin_verify', donor_id=student['id']) }}"
-                  class="btn btn-success btn-sm action-btn"
-                >
-                  Verify
-                </a>
-
-              {% endif %}
-
-              <a
-                href="{{ url_for('admin_reset_password', donor_id=student['id']) }}"
-                class="btn btn-info btn-sm action-btn"
-              >
-                Reset
-              </a>
-
-              <a
-                href="{{ url_for('admin_delete', donor_id=student['id']) }}"
-                class="btn btn-danger btn-sm action-btn"
-                onclick="return confirm('Are you sure you want to delete this donor?');"
-              >
-                Delete
-              </a>
-
-            </td>
-
-          </tr>
-
-          {% else %}
-          <tr>
-            <td colspan="18" class="empty-state">
-              No donors found in the database.
-            </td>
-          </tr>
-          {% endfor %}
-
-        </tbody>
-
-      </table>
-
-    </div>
-
-    <div class="small text-secondary mt-2">
-      Tip: use the horizontal scrollbar to view all donor fields.
-    </div>
-
-  </section>
-
-  <!-- ===================== BLOOD REQUESTS ===================== -->
-
-  <section class="panel">
-
-    <div class="panel-title">🚨 Blood Requests</div>
-    <div class="panel-subtitle">Requests received from users</div>
-
-    <div class="table-container">
-
-      <table class="table table-sm align-middle" id="requestTable">
-
-        <thead>
-          <tr>
-            <th>Requester</th>
-            <th>Blood Group</th>
-            <th>Location</th>
-            <th>Phone</th>
-            <th>Email</th>
-            <th>Requested At</th>
-            <th>Responses</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-
-        <tbody>
-
-          {% for req in blood_requests %}
-          <tr>
-
-            <td><strong>{{ req.get('requester_name', '—') }}</strong></td>
-
-            <td>
-              <span class="blood-badge">
-                {{ req.get('blood_group', '—') }}
-              </span>
-            </td>
-
-            <td>{{ req.get('location', '—') }}</td>
-            <td>{{ req.get('phone', '—') }}</td>
-            <td>{{ req.get('email', '—') }}</td>
-            <td>{{ req.get('created_at', '—') }}</td>
-
-            <td>
-
-              {% for resp in request_responses.get(req['id'], []) %}
-
-                <div class="response-item">
-
-                  <strong>{{ resp.get('donor_email', '—') }}</strong>
-                  →
-
-                  {% if resp.get('response') == 'YES' %}
-                    <span class="text-success fw-bold">ACCEPTED</span>
+          {% for d in donors %}
+            <tr>
+              <td>{{ loop.index }}</td>
+              <td><strong>{{ d.full_name }}</strong></td>
+              <td>{{ d.dob }}</td>
+              <td><span class="blood-badge">{{ d.blood_group }}</span></td>
+              <td>{{ d.email }}</td>
+              <td>{{ d.phone }}</td>
+              <td>{{ d.gender }}</td>
+              <td>{{ d.weight }}</td>
+              <td>{{ d.current_location or '—' }}</td>
+              <td>{{ d.last_donation_date or 'Never' }}</td>
+              <td>{{ 'Yes' if d.available else 'No' }}</td>
+              <td>
+                {% if d.verified %}<span class="badge bg-success">VERIFIED</span>{% else %}<span class="badge bg-warning text-dark">UNVERIFIED</span>{% endif %}
+                {% if d.deferred_until %}<div class="small text-warning">Def: {{ d.deferred_until }}</div>{% endif %}
+              </td>
+              <td style="white-space:nowrap;">
+                <div class="d-flex gap-1">
+                  <button type="button" class="btn btn-primary btn-sm donor-view-btn" data-donor='{{ d|tojson|forceescape }}'>View</button>
+                  {% if d.verified %}
+                    <form method="POST" action="{{ url_for('admin_unverify', donor_id=d.id) }}"><button type="submit" class="btn btn-warning btn-sm">Unverify</button></form>
                   {% else %}
-                    <span class="text-danger fw-bold">DECLINED</span>
+                    <form method="POST" action="{{ url_for('admin_verify', donor_id=d.id) }}"><button type="submit" class="btn btn-success btn-sm">Verify</button></form>
                   {% endif %}
-
-                  <small class="text-secondary">
-                    {{ resp.get('responded_at', '') }}
-                  </small>
-
+                  <form method="POST" action="{{ url_for('admin_reset_password', donor_id=d.id) }}"><button type="submit" class="btn btn-info btn-sm">Reset PW</button></form>
+                  <form method="POST" action="{{ url_for('admin_delete', donor_id=d.id) }}" onsubmit="return confirm('Delete donor?');">
+                    <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                  </form>
                 </div>
-
-              {% else %}
-
-                <span class="text-secondary">No responses yet</span>
-
-              {% endfor %}
-
-            </td>
-
-            <td>
-              <a
-                href="{{ url_for('admin_delete_request', req_id=req['id']) }}"
-                class="btn btn-danger btn-sm action-btn"
-                onclick="return confirm('Delete this blood request?');"
-              >
-                Delete
-              </a>
-            </td>
-
-          </tr>
-
+              </td>
+            </tr>
           {% else %}
-          <tr>
-            <td colspan="8" class="empty-state">
-              No blood requests found.
-            </td>
-          </tr>
+            <tr><td colspan="13" class="text-center text-secondary">No donors found.</td></tr>
           {% endfor %}
-
         </tbody>
-
       </table>
-
     </div>
-
   </section>
 
-  <!-- ===================== FEEDBACK ===================== -->
-
+  <!-- APPOINTMENTS, SLOTS & CAMP QR -->
   <section class="panel">
-
-    <div class="panel-title">💬 User Feedback</div>
-    <div class="panel-subtitle">Messages submitted by users</div>
-
-    <div class="table-container">
-
-      <table class="table table-sm align-middle" id="feedbackTable">
-
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Name</th>
-            <th>Email</th>
-            <th>Message</th>
-            <th>Date</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-
-        <tbody>
-
-          {% for f in feedbacks %}
-          <tr>
-
-            <td>{{ f.get('id', '—') }}</td>
-            <td>{{ f.get('name', '—') }}</td>
-            <td>{{ f.get('email', '—') }}</td>
-            <td style="min-width:320px;max-width:600px;white-space:normal;">
-              {{ f.get('message', '—') }}
-            </td>
-            <td>{{ f.get('created_at', '—') }}</td>
-
-            <td>
-              <a
-                href="{{ url_for('admin_delete_feedback', feedback_id=f['id']) }}"
-                class="btn btn-danger btn-sm action-btn"
-                onclick="return confirm('Delete this feedback?');"
-              >
-                Delete
-              </a>
-            </td>
-
-          </tr>
-
-          {% else %}
-          <tr>
-            <td colspan="6" class="empty-state">
-              No feedback found.
-            </td>
-          </tr>
-          {% endfor %}
-
-        </tbody>
-
-      </table>
-
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <h5 class="fw-bold text-primary mb-0">Appointments, Slots & Camp Mode</h5>
+      <div class="d-flex gap-2">
+        {% for cc in camp_codes %}
+          <a href="{{ url_for('camp_view', camp_code=cc) }}" class="btn btn-outline-warning btn-sm">QR: {{ cc }}</a>
+        {% endfor %}
+      </div>
     </div>
 
+    <form method="POST" action="{{ url_for('admin_create_slot') }}" class="row g-2 mb-3 p-3 rounded bg-black bg-opacity-25">
+      <div class="col-md-4"><input name="place" class="form-control form-control-sm" placeholder="Place (e.g. Blood Centre)" required></div>
+      <div class="col-md-3"><input name="start_time" type="datetime-local" class="form-control form-control-sm" required></div>
+      <div class="col-md-2"><input name="capacity" type="number" min="1" value="5" class="form-control form-control-sm" placeholder="Capacity" required></div>
+      <div class="col-md-2"><input name="camp_code" class="form-control form-control-sm" placeholder="Camp code (opt)"></div>
+      <div class="col-md-1"><button type="submit" class="btn btn-primary btn-sm w-100">Add</button></div>
+    </form>
+
+    <div class="table-responsive">
+      <table class="table table-sm table-bordered">
+        <thead>
+          <tr><th>ID</th><th>Donor</th><th>Place</th><th>Start</th><th>Camp</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for a in appointments %}
+            <tr>
+              <td>{{ a.id }}</td>
+              <td>{{ a.full_name }} ({{ a.donor_email }})</td>
+              <td>{{ a.place }}</td>
+              <td>{{ a.start_time }}</td>
+              <td>{{ a.camp_code or '—' }}</td>
+              <td><span class="badge bg-secondary">{{ a.status }}</span></td>
+              <td style="white-space:nowrap;">
+                <div class="d-flex gap-1">
+                  {% if a.status == 'BOOKED' %}
+                    <form method="POST" action="{{ url_for('appointments_confirm', appt_id=a.id) }}"><button class="btn btn-info btn-sm">Confirm</button></form>
+                  {% endif %}
+                  {% if a.status in ('BOOKED', 'CONFIRMED') %}
+                    <form method="POST" action="{{ url_for('appointments_remind', appt_id=a.id) }}"><button class="btn btn-outline-info btn-sm">Remind</button></form>
+                    <form method="POST" action="{{ url_for('admin_mark_appointment_donated', appt_id=a.id) }}"><button class="btn btn-success btn-sm">Donated</button></form>
+                    <form method="POST" action="{{ url_for('appointments_no_show', appt_id=a.id) }}"><button class="btn btn-warning btn-sm">No-Show</button></form>
+                    <form method="POST" action="{{ url_for('appointments_cancel', appt_id=a.id) }}"><button class="btn btn-outline-danger btn-sm">Cancel</button></form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="7" class="text-center text-secondary">No appointments yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </section>
 
+  <!-- POST-DONATION FOLLOW-UPS -->
+  <section class="panel">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div>
+        <h5 class="fw-bold text-success mb-0">Post-Donation Follow-Ups</h5>
+        <small class="text-secondary">{{ approval_status }} — Zero AI medical advice.</small>
+      </div>
+      <div class="d-flex gap-2">
+        <form method="POST" action="{{ url_for('admin_send_checkins') }}">
+          <input type="hidden" name="force" value="1">
+          <button type="submit" class="btn btn-outline-warning btn-sm">Run Next-Day Check-Ins (Demo)</button>
+        </form>
+        <form method="POST" action="{{ url_for('admin_send_reminders') }}">
+          <button type="submit" class="btn btn-outline-success btn-sm">Send Due Eligibility Reminders</button>
+        </form>
+      </div>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-sm table-bordered">
+        <thead>
+          <tr><th>ID</th><th>Donor</th><th>Donated</th><th>Next Eligible</th><th>Check-In</th><th>Staff Flag</th><th>Reminder Sent</th></tr>
+        </thead>
+        <tbody>
+          {% for f in followups %}
+            <tr>
+              <td>{{ f.id }}</td>
+              <td>{{ f.full_name }} ({{ f.donor_email }})</td>
+              <td>{{ f.donated_date }}</td>
+              <td>{{ f.next_eligible_date }}</td>
+              <td>{{ f.checkin_response or ('Sent' if f.checkin_sent_at else 'Pending') }}</td>
+              <td>
+                {% if f.staff_flagged and not f.flag_resolved %}
+                  <span class="badge bg-danger me-1">FLAGGED</span>
+                  <form method="POST" action="{{ url_for('admin_resolve_followup', followup_id=f.id) }}" class="d-inline">
+                    <button type="submit" class="btn btn-outline-light btn-sm py-0 px-2">Resolve</button>
+                  </form>
+                {% elif f.flag_resolved %}
+                  <span class="badge bg-success">Resolved</span>
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td>{{ f.eligibility_reminder_sent_at or '—' }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="7" class="text-center text-secondary">No donations recorded yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- FEEDBACK -->
+  <section class="panel">
+    <h5 class="fw-bold mb-3">User Feedback</h5>
+    <div class="table-responsive">
+      <table class="table table-sm table-bordered">
+        <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Message</th><th>Date</th><th>Action</th></tr></thead>
+        <tbody>
+          {% for f in feedbacks %}
+            <tr>
+              <td>{{ f.id }}</td><td>{{ f.name }}</td><td>{{ f.email }}</td><td>{{ f.message }}</td><td>{{ f.created_at }}</td>
+              <td>
+                <form method="POST" action="{{ url_for('admin_delete_feedback', feedback_id=f.id) }}" onsubmit="return confirm('Delete feedback?');">
+                  <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                </form>
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="6" class="text-center text-secondary">No feedback yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
 </main>
 
-<!-- ===================== DONOR MODAL ===================== -->
-
+<!-- DONOR MODAL -->
 <div class="modal fade" id="donorModal" tabindex="-1" aria-hidden="true">
-
   <div class="modal-dialog modal-lg modal-dialog-scrollable">
-
-    <div class="modal-content">
-
-      <div class="modal-header">
-
-        <h5 class="modal-title">🩸 Complete Donor Details</h5>
-
-        <button
-          type="button"
-          class="btn-close btn-close-white"
-          data-bs-dismiss="modal"
-          aria-label="Close"
-        ></button>
-
+    <div class="modal-content bg-dark text-light border-secondary">
+      <div class="modal-header border-secondary">
+        <h5 class="modal-title">Donor Details</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
-
-      <div class="modal-body">
-        <div id="donorDetails"></div>
-      </div>
-
-      <div class="modal-footer">
-
-        <button
-          type="button"
-          class="btn btn-secondary"
-          data-bs-dismiss="modal"
-        >
-          Close
-        </button>
-
-      </div>
-
+      <div class="modal-body" id="donorDetails"></div>
     </div>
-
   </div>
-
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
-
   const donorTable = document.getElementById("donorTable");
   const searchInput = document.getElementById("globalDonorSearch");
   const bloodFilter = document.getElementById("bloodFilter");
   const filterInputs = document.querySelectorAll("#donorTable .filter-input");
+  const EXPECTED_COLS = 13;
 
   function applyDonorFilters() {
-
     const globalValue = searchInput.value.trim().toLowerCase();
     const bloodValue = bloodFilter.value.trim().toLowerCase();
+    const colFilters = {};
+    filterInputs.forEach(inp => { colFilters[inp.dataset.column] = inp.value.trim().toLowerCase(); });
 
-    const columnFilters = {};
-
-    filterInputs.forEach(function (input) {
-      columnFilters[input.dataset.column] =
-        input.value.trim().toLowerCase();
-    });
-
-    donorTable.querySelectorAll("tbody tr").forEach(function (row) {
-
+    donorTable.querySelectorAll("tbody tr").forEach(row => {
       const cells = row.cells;
-
-      if (!cells || cells.length < 18) {
-        return;
-      }
-
+      if (!cells || cells.length < EXPECTED_COLS) return;
       let visible = true;
-
-      if (
-        globalValue &&
-        !row.innerText.toLowerCase().includes(globalValue)
-      ) {
-        visible = false;
-      }
-
-      if (
-        visible &&
-        bloodValue &&
-        !cells[3].innerText.toLowerCase().includes(bloodValue)
-      ) {
-        visible = false;
-      }
-
-      Object.keys(columnFilters).forEach(function (column) {
-
-        if (!visible || !columnFilters[column]) {
-          return;
-        }
-
-        const cell = cells[Number(column)];
-
-        if (
-          cell &&
-          !cell.innerText.toLowerCase().includes(columnFilters[column])
-        ) {
-          visible = false;
-        }
-
+      if (globalValue && !row.innerText.toLowerCase().includes(globalValue)) visible = false;
+      if (visible && bloodValue && cells[3].innerText.trim().toLowerCase() !== bloodValue) visible = false;
+      Object.keys(colFilters).forEach(c => {
+        if (!visible || !colFilters[c]) return;
+        const cell = cells[Number(c)];
+        if (cell && !cell.innerText.toLowerCase().includes(colFilters[c])) visible = false;
       });
-
       row.style.display = visible ? "" : "none";
     });
   }
 
   searchInput.addEventListener("input", applyDonorFilters);
   bloodFilter.addEventListener("change", applyDonorFilters);
+  filterInputs.forEach(inp => inp.addEventListener("input", applyDonorFilters));
 
-  filterInputs.forEach(function (input) {
-    input.addEventListener("input", applyDonorFilters);
-  });
-
-
-  /* ================= VIEW DONOR ================= */
-
-  function formatLabel(key) {
-    return String(key)
-      .replace(/_/g, " ")
-      .replace(/\b\w/g, function (letter) {
-        return letter.toUpperCase();
-      });
-  }
-
-  document.querySelectorAll(".donor-view-btn").forEach(function (button) {
-
-    button.addEventListener("click", function () {
-
-      let donor;
-
-      try {
-        donor = JSON.parse(this.dataset.donor);
-      } catch (error) {
-        console.error("Unable to read donor data:", error);
-        return;
-      }
-
+  document.querySelectorAll(".donor-view-btn").forEach(btn => {
+    btn.addEventListener("click", function () {
+      const donor = JSON.parse(this.dataset.donor);
       const container = document.getElementById("donorDetails");
       container.innerHTML = "";
-
-      const hiddenFields = [
-        "password",
-        "password_code",
-        "password_hash"
-      ];
-
-      Object.keys(donor).forEach(function (key) {
-
-        if (hiddenFields.includes(key.toLowerCase())) {
-          return;
-        }
-
-        let value = donor[key];
-
-        if (
-          value === null ||
-          value === undefined ||
-          value === ""
-        ) {
-          value = "—";
-        }
-
+      const hidden = ["password", "password_code", "password_hash", "aadhar_number", "health_condition", "medications", "travel_history"];
+      Object.keys(donor).forEach(k => {
+        if (hidden.includes(k.toLowerCase())) return;
         const row = document.createElement("div");
         row.className = "detail-row";
-
-        const keyDiv = document.createElement("div");
-        keyDiv.className = "detail-key";
-        keyDiv.textContent = formatLabel(key);
-
-        const valueDiv = document.createElement("div");
-        valueDiv.className = "detail-value";
-        valueDiv.textContent = String(value);
-
-        row.appendChild(keyDiv);
-        row.appendChild(valueDiv);
-
-        container.appendChild(row);
+        const kd = document.createElement("div");
+        kd.className = "detail-key";
+        kd.textContent = k.replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase());
+        const vd = document.createElement("div");
+        vd.textContent = (donor[k] === null || donor[k] === undefined || donor[k] === "") ? "—" : String(donor[k]);
+        row.appendChild(kd); row.appendChild(vd); container.appendChild(row);
       });
-
-      const modalElement = document.getElementById("donorModal");
-      const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
-      modal.show();
-
+      bootstrap.Modal.getOrCreateInstance(document.getElementById("donorModal")).show();
     });
-
   });
 
-
-  /* ================= CSV EXPORT ================= */
-
-  function csvEscape(value) {
-    return '"' + String(value)
-      .replace(/"/g, '""')
-      .replace(/\r?\n|\r/g, ' ') + '"';
+  function csvEscape(v) {
+    return '"' + String(v).replace(/"/g, '""').replace(/\r?\n|\r/g, ' ') + '"';
   }
-
-  function exportDonors() {
-
+  document.getElementById("exportDonorsBtn").addEventListener("click", () => {
     const rows = [];
-
-    const headers = [
-      "#",
-      "Name",
-      "DOB",
-      "Blood Group",
-      "Email",
-      "Phone",
-      "Age",
-      "Gender",
-      "Weight",
-      "Aadhar",
-      "WhatsApp",
-      "Travel History",
-      "Current Location",
-      "Health Condition",
-      "Medications",
-      "Permanent Address",
-      "Status"
-    ];
-
+    const headers = ["#", "Name", "DOB", "Blood", "Email", "Phone", "Gender", "Weight", "Location", "Last Donation", "Available", "Status"];
     rows.push(headers.map(csvEscape).join(","));
-
-    donorTable.querySelectorAll("tbody tr").forEach(function (row) {
-
-      if (row.style.display === "none" || row.cells.length < 18) {
-        return;
-      }
-
-      const values = [];
-
-      for (let i = 0; i < 17; i++) {
-        values.push(row.cells[i].innerText.trim());
-      }
-
-      rows.push(values.map(csvEscape).join(","));
+    donorTable.querySelectorAll("tbody tr").forEach(row => {
+      if (row.style.display === "none" || row.cells.length < EXPECTED_COLS) return;
+      const vals = [];
+      for (let i = 0; i < EXPECTED_COLS - 1; i++) vals.push(row.cells[i].innerText.trim());
+      rows.push(vals.map(csvEscape).join(","));
     });
-
-    const blob = new Blob(
-      ["\ufeff" + rows.join("\n")],
-      { type: "text/csv;charset=utf-8;" }
-    );
-
+    const blob = new Blob(["\ufeff" + rows.join("\n")], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-
-    link.href = url;
-    link.download = "raktadhara_donors.csv";
-
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
+    const a = document.createElement("a");
+    a.href = url; a.download = "raktdhara_donors.csv";
+    document.body.appendChild(a); a.click(); a.remove();
     URL.revokeObjectURL(url);
-  }
-
-  document
-    .getElementById("exportDonorsBtn")
-    .addEventListener("click", exportDonors);
-
+  });
 });
 </script>
-
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-
 </body>
 </html>

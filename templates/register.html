@@ -334,6 +334,8 @@ body.light-theme .team-contact a{color:#16333b!important;background:rgba(0,120,1
           <li class="nav-item"><a class="nav-link btn btn-danger btn-sm mx-1" href="/login">User</a></li>
           <li class="nav-item"><a class="nav-link btn btn-warning btn-sm mx-1" href="/admin">Admin</a></li>
           <li class="nav-item"><a class="nav-link btn btn-success btn-sm mx-1" href="/donor_status">Donor Status</a></li>
+          <li class="nav-item"><a class="nav-link btn btn-info btn-sm mx-1 text-dark" href="/appointments">Appointments</a></li>
+          {% if demo_mode %}<li class="nav-item"><a class="nav-link btn btn-secondary btn-sm mx-1" href="/outbox">Outbox</a></li>{% endif %}
           <li class="nav-item"><a class="nav-link btn btn-success btn-sm mx-1" href="/feedback">Feedback</a></li>
           <li class="nav-item"><a class="nav-link btn btn-danger btn-sm mx-1" href="#inspiration">Inspiration</a></li>
           <li class="nav-item"><a class="nav-link btn btn-danger btn-sm mx-1" href="#team">Our Team</a></li>
@@ -349,6 +351,16 @@ body.light-theme .team-contact a{color:#16333b!important;background:rgba(0,120,1
 
   <main class="hero content">
     <div class="container">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }} alert-dismissible fade show mb-4" role="alert">
+              {{ message }}
+              <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
       <div class="row g-5 align-items-start">
 
         <!-- LEFT: Request Blood + Notice Board -->
@@ -360,14 +372,28 @@ body.light-theme .team-contact a{color:#16333b!important;background:rgba(0,120,1
           <div class="card-panel mb-4">
             <div class="register-body">
               <div class="form-title">Request Blood</div>
-              <div class="form-sub">Submit your urgent need</div>
-              <form method="POST" action="/request_blood" class="confetti-form">
+              <div class="form-sub">Requests are matched only after coordinator verification</div>
+
+              <!-- Phase 2: AI Intake Paste Box (English / Hindi / Hinglish) -->
+              <div class="p-3 mb-3 rounded" style="background:rgba(0,179,179,0.08); border:1px solid rgba(0,179,179,0.25);">
+                <label class="form-label small fw-bold mb-1" for="aiIntakeText">
+                  Paste message (English, Hindi, or Hinglish) — optional
+                </label>
+                <textarea id="aiIntakeText" class="form-control form-control-sm mb-2" rows="2"
+                  placeholder="Phone numbers & patient names are stripped before any AI API call..."></textarea>
+                <div class="d-flex gap-2 align-items-center">
+                  <button type="button" id="aiIntakeBtn" class="btn btn-info btn-sm fw-bold">Extract to Form</button>
+                  <span id="aiIntakeStatus" class="small" style="color:var(--muted)">Review extracted fields before submitting.</span>
+                </div>
+              </div>
+
+              <form method="POST" action="/request_blood" class="confetti-form" id="requestBloodForm">
                 <div class="mb-2">
-                  <input class="form-control" name="requester_name" type="text" placeholder="Your Name" required>
+                  <input class="form-control" name="requester_name" type="text" placeholder="Your Name (private, never shown publicly)" required>
                 </div>
                 <div class="row g-2 mb-2">
-                  <div class="col-6">
-                    <select class="form-select" name="blood_group" required>
+                  <div class="col-4">
+                    <select class="form-select" name="blood_group" id="req_blood_group" required>
                       <option value="">Blood group</option>
                       <option>A+</option><option>A-</option>
                       <option>B+</option><option>B-</option>
@@ -375,18 +401,38 @@ body.light-theme .team-contact a{color:#16333b!important;background:rgba(0,120,1
                       <option>O+</option><option>O-</option>
                     </select>
                   </div>
+                  <div class="col-5">
+                    <select class="form-select" name="component" id="req_component" required>
+                      <option value="WHOLE_BLOOD">Whole Blood</option>
+                      <option value="PRBC">PRBC</option>
+                      <option value="PLATELET">Platelet (Coordinator)</option>
+                      <option value="PLASMA">Plasma (Coordinator)</option>
+                    </select>
+                  </div>
+                  <div class="col-3">
+                    <input class="form-control" name="units" id="req_units" type="number" min="1" max="20" value="1" placeholder="Units" required>
+                  </div>
+                </div>
+                <div class="row g-2 mb-2">
                   <div class="col-6">
-                    <input class="form-control" name="location" type="text" placeholder="Location (City/Area)" required>
+                    <input class="form-control" name="hospital" id="req_hospital" type="text" placeholder="Hospital Name" required>
+                  </div>
+                  <div class="col-6">
+                    <input class="form-control" name="location" id="req_location" type="text" placeholder="City / Area" required>
                   </div>
                 </div>
                 <div class="mb-2">
-                  <input class="form-control" name="phone" type="text" placeholder="Phone number" required>
+                  <label class="form-label small mb-1" style="color:var(--muted)">Needed By (optional)</label>
+                  <input class="form-control" name="needed_by" id="req_needed_by" type="datetime-local">
                 </div>
                 <div class="mb-2">
-                  <input class="form-control" name="email" type="email" placeholder="Email" required>
+                  <input class="form-control" name="phone" type="text" placeholder="Phone number (private)" required>
+                </div>
+                <div class="mb-2">
+                  <input class="form-control" name="email" type="email" placeholder="Email (for Ticket ID)" required>
                 </div>
                 <div class="mb-3">
-                  <textarea class="form-control" name="message" placeholder="Message (optional)"></textarea>
+                  <textarea class="form-control" name="message" placeholder="Notes (optional)"></textarea>
                 </div>
 
                 <!-- LOCATION CAPTURE -->
@@ -406,19 +452,19 @@ body.light-theme .team-contact a{color:#16333b!important;background:rgba(0,120,1
             </div>
           </div>
 
-          <!-- NOTICE BOARD -->
+          <!-- NOTICE BOARD (Phase 0: NO names or phone numbers publicly!) -->
           <div class="card-panel animate__animated animate__fadeInUp">
             <div class="register-body">
               <div class="form-title">Notice Board</div>
-              <div class="form-sub">Latest Blood Requests</div>
+              <div class="form-sub">Latest Blood Requests (contact details hidden for privacy)</div>
               {% if blood_requests %}
                 <ul class="list-group list-group-flush">
                   {% for req in blood_requests %}
                     <li class="list-group-item bg-gradient">
-                      <strong>{{ req.requester_name }}</strong> needs 
-                      <span>{{ req.blood_group }}</span><br>
-                      📍 {{ req.location }} | 📞 {{ req.phone }}<br>
-                      <small>{{ req.created_at.strftime("%d %b %Y %H:%M") }}</small>
+                      <span>{{ req.blood_group }}</span> · {{ req.component or 'WHOLE_BLOOD' }} · {{ req.units or 1 }} unit(s)
+                      <span class="badge bg-dark ms-1">{{ req.status }}</span><br>
+                      📍 {{ req.hospital or req.location }}<br>
+                      <small>Ticket: {{ req.ticket_id }} · {{ req.created_at_display }}</small>
                     </li>
                   {% endfor %}
                 </ul>
@@ -484,11 +530,11 @@ body.light-theme .team-contact a{color:#16333b!important;background:rgba(0,120,1
                     <input class="form-control" name="permanent_address" type="text" placeholder="Permanent address" required>
                   </div>
                   <div class="form-check mb-2">
-                    <input type="checkbox" class="form-check-input" id="ageConsent" required>
+                    <input type="checkbox" class="form-check-input" id="ageConsent" name="age_consent" value="1" required>
                     <label for="ageConsent" class="form-check-label">I confirm I am above 18 years old.</label>
                   </div>
                   <div class="form-check mb-3">
-                    <input type="checkbox" class="form-check-input" id="donationConsent" required>
+                    <input type="checkbox" class="form-check-input" id="donationConsent" name="donation_consent" value="1" required>
                     <label class="form-check-label" for="donationConsent">
                       Are you willing to donate blood and become part of the revolution today and in the future?
                     </label>
@@ -498,10 +544,10 @@ body.light-theme .team-contact a{color:#16333b!important;background:rgba(0,120,1
                   </div>
                 </div>
 
-                <!-- STEP 2 -->
+                <!-- STEP 2 (Phase 0: Aadhaar, health condition, medications, travel history REMOVED) -->
                 <div class="step">
                   <div class="row g-2 mb-2"> 
-                    <div class="col-4">
+                    <div class="col-6">
                       <select class="form-control" name="gender" required>
                         <option value="">Gender</option>
                         <option>Male</option>
@@ -509,27 +555,22 @@ body.light-theme .team-contact a{color:#16333b!important;background:rgba(0,120,1
                         <option>Other</option>
                       </select>
                     </div>
-                    <div class="col-4">
+                    <div class="col-6">
                       <input type="number" step="0.1" class="form-control" name="weight" placeholder="Weight (kg)" required>
                     </div>
-                  </div>
-                  <div class="mb-2">
-                    <input class="form-control" name="aadhar_number" placeholder="Aadhar Number (12 digits)" required>
                   </div>
                   <div class="mb-2">
                     <input class="form-control" name="whatsapp_number" id="whatsapp_number" placeholder="WhatsApp Number" required>
                   </div>
                   <div class="mb-2">
-                    <input class="form-control" name="travel_history" placeholder="Recent Travel History">
-                  </div>
-                  <div class="mb-2">
-                    <input class="form-control" name="current_location" placeholder="Current Location">
+                    <input class="form-control" name="current_location" placeholder="Current Location (City/Area)">
                   </div>
                   <div class="mb-3">
-                    <textarea class="form-control" name="health_condition" placeholder="Health condition"></textarea>
+                    <label class="form-label small mb-1" style="color:var(--muted)">Last Whole Blood Donation Date (optional)</label>
+                    <input type="date" class="form-control" name="last_donation_date">
                   </div>
-                  <div class="mb-3">
-                    <textarea class="form-control" name="medications" placeholder="Medication (if any)"></textarea>
+                  <div class="small mb-3 p-2 rounded" style="background:rgba(255,255,255,0.04); color:var(--muted);">
+                    No Aadhaar, medical history, medicines, or travel history are stored here. Final screening happens in person at the blood centre.
                   </div>
 
                   <!-- LOCATION CAPTURE FOR DONOR -->
@@ -730,6 +771,47 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
   updateSteps();
+
+  // Phase 2: AI Intake parser (human reviews before submitting)
+  document.getElementById('aiIntakeBtn')?.addEventListener('click', async () => {
+    const text = document.getElementById('aiIntakeText').value.trim();
+    const statusEl = document.getElementById('aiIntakeStatus');
+    if (!text) { statusEl.textContent = 'Paste a message first, or fill the form manually.'; return; }
+    statusEl.textContent = 'Stripping PII & parsing...';
+    try {
+      const resp = await fetch('/intake/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+      });
+      const data = await resp.json();
+      if (!data.ok || !data.extracted) {
+        statusEl.textContent = data.error || 'AI intake unavailable — please fill the form manually.';
+        return;
+      }
+      const ex = data.extracted;
+      if (ex.blood_group) document.getElementById('req_blood_group').value = ex.blood_group;
+      if (ex.component) document.getElementById('req_component').value = ex.component;
+      if (ex.units) document.getElementById('req_units').value = ex.units;
+      if (ex.hospital) {
+        document.getElementById('req_hospital').value = ex.hospital;
+        if (!document.getElementById('req_location').value) {
+          document.getElementById('req_location').value = ex.hospital;
+        }
+      }
+      if (ex.needed_by) {
+        document.getElementById('req_needed_by').value = ex.needed_by.length === 10
+          ? ex.needed_by + 'T12:00'
+          : ex.needed_by.replace(' ', 'T');
+      }
+      const missing = (ex.missing_fields || []).join(', ');
+      statusEl.textContent = missing
+        ? 'Extracted! Please review and fill missing fields: ' + missing
+        : 'All fields extracted! Please review before submitting.';
+    } catch (err) {
+      statusEl.textContent = 'AI intake failed — please fill the form manually.';
+    }
+  });
 });
 
 // ===== LOCATION CAPTURE FUNCTIONS =====

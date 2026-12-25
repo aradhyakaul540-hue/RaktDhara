@@ -339,6 +339,11 @@
     <h2>Admin Login</h2>
     <div class="subtitle">Rakt Dhara Control Center</div>
 
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="alert alert-{{ category }}">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
     {% if error %}
       <div class="alert alert-danger" role="alert">
         {{ error }}

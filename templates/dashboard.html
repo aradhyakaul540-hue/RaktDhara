@@ -323,6 +323,8 @@
     <div class="nav-label">Navigation</div>
     <a href="{{ url_for('dashboard') }}" class="active"><i class="bi bi-grid-1x2-fill"></i> Dashboard</a>
     <a href="{{ url_for('my_requests') }}"><i class="bi bi-broadcast-pin"></i> My Requests</a>
+    <a href="{{ url_for('appointments_page') }}"><i class="bi bi-calendar-check-fill"></i> Appointments</a>
+    {% if demo_mode %}<a href="{{ url_for('outbox_view') }}"><i class="bi bi-envelope-paper-fill"></i> Demo Outbox</a>{% endif %}
     <a href="{{ url_for('change_password') }}"><i class="bi bi-shield-lock-fill"></i> Change Password</a>
     <a href="{{ url_for('logout') }}"><i class="bi bi-box-arrow-right"></i> Logout</a>
   </aside>
@@ -411,36 +413,29 @@
           <table class="table pro-table align-middle" id="reqTable">
             <thead>
               <tr>
-                <th>Patient Name<input class="filter" type="text" placeholder="Filter name"></th>
+                <th>Ticket<input class="filter" type="text" placeholder="Filter ticket"></th>
                 <th>Blood Group<input class="filter" type="text" placeholder="Filter group"></th>
-                <th>Age<input class="filter" type="text" placeholder="Filter age"></th>
-                <th>Weight<input class="filter" type="text" placeholder="Filter wt."></th>
-                <th>Health Condition<input class="filter" type="text" placeholder="Filter health"></th>
-                <th>Medications<input class="filter" type="text" placeholder="Filter meds"></th>
-                <th>Location<input class="filter" type="text" placeholder="Filter location"></th>
-                <th>Phone<input class="filter" type="text" placeholder="Filter phone"></th>
+                <th>Component<input class="filter" type="text" placeholder="Filter comp."></th>
+                <th>Units<input class="filter" type="text" placeholder="Filter units"></th>
+                <th>Hospital / Location<input class="filter" type="text" placeholder="Filter location"></th>
+                <th>Status<input class="filter" type="text" placeholder="Filter status"></th>
                 <th>Requested At<input class="filter" type="text" placeholder="Filter date"></th>
                 <th>Action</th>
               </tr>
             </thead>
             <tbody>
               {% for req in blood_requests %}
-                {% if req.blood_group in compatible_groups %}
+                {% if req.blood_group in compatible_groups and req.component in ('WHOLE_BLOOD', 'PRBC') %}
                   <tr>
-                    <td>{{ req.requester_name }}</td>
+                    <td>{{ req.ticket_id }}</td>
                     <td class="blood-value">{{ req.blood_group }}</td>
-                    <td>{{ req.age }}</td>
-                    <td>{{ req.weight }}</td>
-                    <td>{{ req.health_condition }}</td>
-                    <td>{{ req.medications }}</td>
-                    <td>{{ req.location }}</td>
-                    <td>{{ req.phone }}</td>
+                    <td>{{ req.component or 'WHOLE_BLOOD' }}</td>
+                    <td>{{ req.units or 1 }}</td>
+                    <td>{{ req.hospital or req.location }}</td>
+                    <td>{{ req.status }}</td>
                     <td>{{ req.created_at }}</td>
                     <td>
-                      <div class="action-group">
-                        <a href="{{ url_for('accept_request', request_id=req.id, donor_email=user.email) }}" class="btn-action btn-accept">Accept</a>
-                        <a href="{{ url_for('decline_request', request_id=req.id, donor_email=user.email) }}" class="btn-action btn-decline">Decline</a>
-                      </div>
+                      <span class="small text-secondary">Respond via signed alert link{% if demo_mode %} (<a href="{{ url_for('outbox_view', category='ALERT') }}" class="text-info">Outbox</a>){% endif %}</span>
                     </td>
                   </tr>
                 {% endif %}
@@ -495,6 +490,50 @@
 
     <section class="section-card">
       <div class="section-head">
+        <h3 class="section-title"><span class="section-icon"><i class="bi bi-calendar-check"></i></span> My Appointments</h3>
+        <a href="{{ url_for('appointments_page') }}" class="count-badge text-decoration-none">Book Slot</a>
+      </div>
+      <div class="section-body">
+        <div class="table-wrap">
+          <table class="table pro-table align-middle" style="min-width:650px;">
+            <thead>
+              <tr><th>Place</th><th>Start Time</th><th>Camp</th><th>Status</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              {% for a in my_appointments %}
+                <tr>
+                  <td>{{ a.place }}</td>
+                  <td>{{ a.start_time }}</td>
+                  <td>{{ a.camp_code or '—' }}</td>
+                  <td>{{ a.status }}</td>
+                  <td>
+                    {% if a.status in ('BOOKED', 'CONFIRMED') %}
+                      <div class="action-group">
+                        {% if a.status == 'BOOKED' %}
+                          <form method="POST" action="{{ url_for('appointments_confirm', appt_id=a.id) }}">
+                            <button type="submit" class="btn-action btn-accept">Confirm</button>
+                          </form>
+                        {% endif %}
+                        <form method="POST" action="{{ url_for('appointments_cancel', appt_id=a.id) }}">
+                          <button type="submit" class="btn-action btn-decline">Cancel</button>
+                        </form>
+                      </div>
+                    {% else %}
+                      <em class="text-secondary">—</em>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% else %}
+                <tr><td colspan="5" class="text-center text-secondary">No appointments booked yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-card">
+      <div class="section-head">
         <h3 class="section-title"><span class="section-icon"><i class="bi bi-person-circle"></i></span> Your Profile</h3>
       </div>
       <div class="section-body">
@@ -502,12 +541,12 @@
           <table class="table pro-table profile-table align-middle">
             <thead>
               <tr>
-                <th>Name</th><th>Age</th><th>Gender</th><th>Weight</th><th>Blood Group</th><th>Email</th><th>Phone</th><th>WhatsApp</th><th>Aadhar</th><th>Travel History</th><th>Current Location</th><th>Health Condition</th><th>Medications</th><th>Permanent Address</th>
+                <th>Name</th><th>DOB</th><th>Gender</th><th>Weight</th><th>Blood Group</th><th>Email</th><th>Phone</th><th>WhatsApp</th><th>Current Location</th><th>Permanent Address</th><th>Last Donation</th><th>Available</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>{{ user.full_name }}</td><td>{{ user.age }}</td><td>{{ user.gender }}</td><td>{{ user.weight }}</td><td class="blood-value">{{ user.blood_group }}</td><td class="email-cell">{{ user.email }}</td><td class="phone-cell">{{ user.phone }}</td><td class="phone-cell">{{ user.whatsapp_number }}</td><td>{{ user.aadhar_number }}</td><td>{{ user.travel_history }}</td><td>{{ user.current_location }}</td><td>{{ user.health_condition }}</td><td>{{ user.medications }}</td><td>{{ user.permanent_address }}</td>
+                <td>{{ user.full_name }}</td><td>{{ user.dob }}</td><td>{{ user.gender }}</td><td>{{ user.weight }}</td><td class="blood-value">{{ user.blood_group }}</td><td class="email-cell">{{ user.email }}</td><td class="phone-cell">{{ user.phone }}</td><td class="phone-cell">{{ user.whatsapp_number }}</td><td>{{ user.current_location }}</td><td>{{ user.permanent_address }}</td><td>{{ user.last_donation_date or '—' }}</td><td>{{ 'Yes' if user.available else 'No' }}</td>
               </tr>
             </tbody>
           </table>

@@ -1804,7 +1804,7 @@
 
               <form
                 method="POST"
-                action="/close_ticket"
+                action="{{ url_for('close_ticket', ticket_id=request_data.id) }}?next=donor_status"
               >
 
                 <input

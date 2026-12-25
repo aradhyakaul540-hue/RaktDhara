@@ -1,14 +1,33 @@
-from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify
-import mysql.connector
-import threading
-import random
-import string
-import smtplib
+"""
+RaktDhara (Demo Version) — Flask application.
+
+This app never decides medical fitness, never diagnoses, and never replaces
+blood centre screening. All secrets and BASE_URL come from environment variables
+via config.py. New domain logic lives in dedicated modules:
+  - matching.py     (Phase 1: rule-based matching & persistent wave loop)
+  - intake.py       (Phase 2: PII-stripped AI request intake)
+  - appointments.py (Phase 3: stateless self-check, atomic booking & camp QR)
+  - followup.py     (Phase 4: bilingual aftercare, next-day check-in & reminder)
+"""
+
+from datetime import date, datetime, timedelta
+import os
 import re
+import secrets
+import string
 import uuid
-from email.mime.text import MIMEText
-from werkzeug.security import generate_password_hash, check_password_hash
-from datetime import datetime, timedelta
+
+from flask import Flask, flash, jsonify, redirect, render_template, request, session, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import appointments as appt_mod
+import config
+from db import get_db, parse_dt
+import followup as followup_mod
+import intake as intake_mod
+import matching as matching_mod
+from outbox import get_outbox_messages, send_message
+from tokens import consume_action_token
 
 try:
     from apscheduler.schedulers.background import BackgroundScheduler
@@ -24,202 +43,180 @@ except ImportError:
 
 
 app = Flask(__name__)
-app.secret_key = "supersecretkey123"  # Session secret key
+app.secret_key = config.SECRET_KEY
 
-# ---------- Blood Group Compatibility ----------
-COMPATIBILITY = {
-    "A+":  {"donate_to": ["A+", "AB+"], "receive_from": ["A+", "A-", "O+", "O-"]},
-    "A-":  {"donate_to": ["A+", "A-", "AB+", "AB-"], "receive_from": ["A-", "O-"]},
-    "B+":  {"donate_to": ["B+", "AB+"], "receive_from": ["B+", "B-", "O+", "O-"]},
-    "B-":  {"donate_to": ["B+", "B-", "AB+", "AB-"], "receive_from": ["B-", "O-"]},
-    "AB+": {"donate_to": ["AB+"], "receive_from": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]},
-    "AB-": {"donate_to": ["AB+", "AB-"], "receive_from": ["A-", "B-", "AB-", "O-"]},
-    "O+":  {"donate_to": ["O+", "A+", "B+", "AB+"], "receive_from": ["O+", "O-"]},
-    "O-":  {"donate_to": ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"], "receive_from": ["O-"]},
-}
+# Admin credentials (env-driven; ephemeral random password if unset in DEMO_MODE)
+ADMIN_EMAIL = config.ADMIN_EMAIL
+_RAW_ADMIN_PASSWORD = config.ADMIN_PASSWORD
+if not _RAW_ADMIN_PASSWORD and config.DEMO_MODE:
+    _RAW_ADMIN_PASSWORD = secrets.token_urlsafe(12)
+    print(f"[DEMO MODE] ADMIN_PASSWORD not set. Generated ephemeral password for {ADMIN_EMAIL}: {_RAW_ADMIN_PASSWORD}")
+ADMIN_PASSWORD_HASH = generate_password_hash(_RAW_ADMIN_PASSWORD) if _RAW_ADMIN_PASSWORD else ""
 
-
-def get_compatible_donor_groups(receiver_group: str):
-    receiver_group = (receiver_group or "").strip().upper()
-    if receiver_group not in {k.upper() for k in COMPATIBILITY.keys()}:
-        return []
-    compatible_donors = []
-    for donor_group, rules in COMPATIBILITY.items():
-        if receiver_group in [g.upper() for g in rules["donate_to"]]:
-            compatible_donors.append(donor_group)
-    return compatible_donors
+# Password-reset OTP store (in-memory demo fallback; registration OTPs live in DB)
+otp_store: dict[str, dict] = {}
 
 
-# ---------- Database Connection Setup ----------
-def get_db():
-    return mysql.connector.connect(
-        host="localhost",
-        user="root",
-        password="Kaularu@1234",
-        database="uit_bloodbank22"
+def generate_password(length: int = 12) -> str:
+    alphabet = string.ascii_letters + string.digits + "@$!%*?&"
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+def generate_otp(digits: int = 6) -> str:
+    return "".join(secrets.choice(string.digits) for _ in range(digits))
+
+
+def send_otp_email(to_email: str, otp: str) -> bool:
+    return send_message(
+        to_email,
+        "RaktDhara OTP",
+        f"Your OTP for RaktDhara is {otp}. It expires in 10 minutes.",
+        category="OTP",
     )
 
 
-# ---------- Email Configuration ----------
-EMAIL_ADDRESS = "uitbloodbank@gmail.com"
-EMAIL_PASSWORD = "kskomslfkwnsrvsu"
-
-# ---------- OTP storage (used only for password-reset flow) ----------
-otp_store = {}
-
-
-def generate_password(length=10):
-    chars = string.ascii_letters + string.digits + "@$!%*?&"
-    return ''.join(random.choice(chars) for _ in range(length))
-
-
-def generate_otp():
-    return str(random.randint(100000, 999999))
+def send_registration_success_email(to_email: str, password: str) -> bool:
+    body = (
+        "Dear Donor,\n\n"
+        "You have been verified on the RaktDhara portal.\n\n"
+        f"Username: {to_email}\n"
+        f"Temporary Password: {password}\n\n"
+        "Please log in and change your password immediately.\n"
+        f"Login here: {config.BASE_URL}/login\n"
+    )
+    return send_message(to_email, "Registration Verified — RaktDhara", body, category="ACCOUNT")
 
 
-def send_otp_email(to_email, otp):
+# Make config metadata available in templates
+@app.context_processor
+def inject_globals():
+    return {
+        "demo_mode": config.DEMO_MODE,
+        "approval_status": config.APPROVAL_STATUS,
+        "blood_centre_name": config.BLOOD_CENTRE_NAME,
+        "blood_centre_phone": config.BLOOD_CENTRE_PHONE,
+        "valid_blood_groups": config.VALID_BLOOD_GROUPS,
+        "valid_components": config.VALID_COMPONENTS,
+        "current_year": datetime.now().year,
+    }
+
+
+def _safe_float(val):
     try:
-        msg = MIMEText(f"Your OTP for Rakt Dhara is {otp}")
-        msg['Subject'] = "Rakt Dhara OTP"
-        msg['From'] = EMAIL_ADDRESS
-        msg['To'] = to_email
-
-        server = smtplib.SMTP('smtp.gmail.com', 587, timeout=30)
-        server.ehlo()
-        server.starttls()
-        server.ehlo()
-        server.login(EMAIL_ADDRESS, EMAIL_PASSWORD)
-        server.sendmail(EMAIL_ADDRESS, to_email, msg.as_string())
-        server.quit()
-        print(f"✅ OTP sent to {to_email}")
-        return True
-    except Exception as e:
-        print("EMAIL ERROR:", e)
-        return False
+        return float(val) if val not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
 
 
-def send_email(to_email, subject, body):
-    msg = MIMEText(body)
-    msg['Subject'] = subject
-    msg['From'] = EMAIL_ADDRESS
-    msg['To'] = to_email
+def _safe_int(val, default=1):
     try:
-        server = smtplib.SMTP('smtp.gmail.com', 587, timeout=30)
-        server.ehlo()
-        server.starttls()
-        server.ehlo()
-        server.login(EMAIL_ADDRESS, EMAIL_PASSWORD)
-        server.sendmail(EMAIL_ADDRESS, to_email, msg.as_string())
-        server.quit()
-        print(f"✅ Email sent to {to_email}")
-        return True
-    except Exception as e:
-        print(f"❌ Error sending email: {e}")
-        return False
+        return int(val)
+    except (TypeError, ValueError):
+        return default
 
 
-def send_registration_success_email(to_email, password):
-    subject = "🎉 Registration Successful – Rakt Dhara"
-    body = f"""
-Dear User,
-
-🎉 Congratulations! You have been successfully registered on the Rakt Dhara portal.
-
-🔐 Login Credentials:
-Username: {to_email}
-Password: {password}
-
-⚠️ Please login and change your password immediately for security reasons.
-
-🔗 Login here:
-http://localhost:5000/login
-
-Thank you for joining Rakt Dhara ❤️
-Together, we save lives.
-
-Regards,
-Rakt Dhara Team
-"""
-    return send_email(to_email, subject, body)
-
-# ------------------- Routes -------------------
-
-@app.route('/')
+# ===========================================================================
+# Public Home, Registration & Verification
+# ===========================================================================
+@app.route("/")
 def home():
     db = get_db()
     cursor = db.cursor(dictionary=True)
-    cursor.execute("SELECT * FROM blood_requests ORDER BY created_at DESC LIMIT 5")
-    blood_requests = cursor.fetchall()
-    cursor.close()
-    db.close()
+    try:
+        # Phase 0: NO requester names, phones, or emails on public notice board!
+        cursor.execute(
+            """
+            SELECT ticket_id, blood_group, component, units, hospital, location, status, created_at
+            FROM blood_requests
+            ORDER BY created_at DESC LIMIT 5
+            """
+        )
+        blood_requests = cursor.fetchall()
+        for r in blood_requests:
+            dt = parse_dt(r.get("created_at"))
+            r["created_at_display"] = dt.strftime("%d %b %Y %H:%M") if dt else str(r.get("created_at") or "")
+    finally:
+        cursor.close()
+        db.close()
     return render_template("register.html", blood_requests=blood_requests)
 
 
-@app.route('/register', methods=['GET', 'POST'])
+@app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "POST":
         data = request.form
-        email = data["email"]
+        email = (data.get("email") or "").strip().lower()
+        if not email:
+            flash("Email is required.", "danger")
+            return redirect(url_for("register"))
+
+        age_consent = 1 if data.get("age_consent") else 0
+        donation_consent = 1 if data.get("donation_consent") else 0
+        last_don = (data.get("last_donation_date") or "").strip() or None
 
         db = get_db()
         cur = db.cursor()
+        try:
+            cur.execute("SELECT id FROM donors WHERE email = %s", (email,))
+            if cur.fetchone():
+                flash("This email is already registered.", "danger")
+                return redirect(url_for("register"))
 
-        # Check duplicate Aadhar
-        cur.execute(
-            "SELECT id FROM donors WHERE aadhar_number = %s",
-            (data["aadhar_number"],)
-        )
-        if cur.fetchone():
-            flash("This Aadhar number is already registered.", "danger")
+            # Phase 0: Aadhaar, health_condition, medications, and travel_history REMOVED.
+            cur.execute(
+                """
+                INSERT INTO donors
+                (full_name, occupation, email, phone, dob, blood_group,
+                 permanent_address, gender, weight, whatsapp_number,
+                 current_location, latitude, longitude, last_donation_date,
+                 age_consent, donation_consent)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                """,
+                (
+                    (data.get("name") or "").strip(),
+                    (data.get("occupation") or "").strip(),
+                    email,
+                    (data.get("phone") or "").strip(),
+                    data.get("dob"),
+                    (data.get("blood_group") or "").strip().upper(),
+                    (data.get("permanent_address") or "").strip(),
+                    (data.get("gender") or "").strip(),
+                    _safe_float(data.get("weight")) or 0.0,
+                    (data.get("whatsapp_number") or "").strip(),
+                    (data.get("current_location") or "").strip(),
+                    _safe_float(data.get("latitude")),
+                    _safe_float(data.get("longitude")),
+                    last_don,
+                    age_consent,
+                    donation_consent,
+                ),
+            )
+
+            otp = generate_otp(6)
+            expiry = datetime.now() + timedelta(minutes=10)
+            cur.execute("DELETE FROM otp_verification WHERE email = %s", (email,))
+            cur.execute(
+                "INSERT INTO otp_verification (email, otp, expires_at) VALUES (%s,%s,%s)",
+                (email, otp, expiry),
+            )
+            db.commit()
+        finally:
             cur.close()
             db.close()
-            return redirect("/register")
 
-        # Save donor (unverified)
-        # Save donor (unverified) — with location
-        cur.execute("""
-            INSERT INTO donors
-            (full_name, occupation, email, phone, dob, blood_group,
-             permanent_address, gender, weight, aadhar_number,
-             whatsapp_number, travel_history, current_location,
-             health_condition, medications, latitude, longitude)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-        """, (
-            data["name"], data["occupation"], email, data["phone"],
-            data["dob"], data["blood_group"], data["permanent_address"],
-            data["gender"], data["weight"], data["aadhar_number"],
-            data["whatsapp_number"], data.get("travel_history"),
-            data.get("current_location"), data.get("health_condition"),
-            data.get("medications"),
-            data.get("latitude") or None,
-            data.get("longitude") or None
-        ))
-
-        # OTP
-        otp = generate_otp()
-        expiry = datetime.now() + timedelta(minutes=10)
-
-        cur.execute("DELETE FROM otp_verification WHERE email=%s", (email,))
-        cur.execute("""
-            INSERT INTO otp_verification (email, otp, expires_at)
-            VALUES (%s,%s,%s)
-        """, (email, otp, expiry))
-
-        db.commit()
-        cur.close()
-        db.close()
-
-        email_sent = send_otp_email(email, otp)
-
-        if not email_sent:
-            flash("Failed to send OTP email. Please try again.", "danger")
-            return redirect("/register")
+        sent = send_otp_email(email, otp)
+        if not sent:
+            flash("Failed to send OTP. Please try again.", "danger")
+            return redirect(url_for("register"))
 
         session["verify_email"] = email
-        flash("OTP sent to your email", "success")
-        return redirect("/verify")
+        flash(
+            "OTP sent to demo outbox (open /outbox)." if config.DEMO_MODE else "OTP sent to your email.",
+            "success",
+        )
+        return redirect(url_for("verify"))
 
-    return render_template("register.html")
+    return redirect(url_for("home"))
 
 
 @app.route("/verify")
@@ -229,662 +226,763 @@ def verify():
 
 @app.route("/verify_otp", methods=["POST"])
 def verify_otp():
-    otp_entered = request.form["otp"].strip()
+    # Phase 0 FIX: indentation crash resolved!
+    otp_entered = (request.form.get("otp") or "").strip()
     email = session.get("verify_email")
-
     if not email:
         flash("Session expired. Please register again.", "danger")
-        return redirect("/register")
+        return redirect(url_for("home"))
 
     db = get_db()
     cur = db.cursor(dictionary=True)
+    try:
+        cur.execute(
+            "SELECT * FROM otp_verification WHERE email = %s AND otp = %s",
+            (email, otp_entered),
+        )
+        record = cur.fetchone()
+        if not record:
+            flash("Invalid OTP.", "danger")
+            return redirect(url_for("verify"))
 
-    cur.execute("""
-        SELECT * FROM otp_verification
-        WHERE email=%s AND otp=%s
-    """, (email, otp_entered))
-    record = cur.fetchone()
-
-    if not record:
-        flash("Invalid OTP", "danger")
-        cur.close()
-        db.close()
-        return redirect("/verify")
-
-    if datetime.now() > record["expires_at"]:
-        flash("OTP expired", "warning")
-        cur.close()
-        db.close()
-        return redirect("/verify")
+        exp = parse_dt(record["expires_at"])
+        if exp and datetime.now() > exp:
+            flash("OTP expired. Please request a new OTP.", "warning")
+            return redirect(url_for("verify"))
 
         raw_password = generate_password()
-    hashed_password = generate_password_hash(raw_password)
+        hashed_password = generate_password_hash(raw_password)
 
-    cur.execute("""
-        UPDATE donors
-        SET verified=TRUE, password_code=%s
-        WHERE email=%s
-    """, (hashed_password, email))
+        cur.execute(
+            "UPDATE donors SET verified = 1, password_code = %s WHERE email = %s",
+            (hashed_password, email),
+        )
+        cur.execute("DELETE FROM otp_verification WHERE email = %s", (email,))
+        db.commit()
+    finally:
+        cur.close()
+        db.close()
 
-    cur.execute("DELETE FROM otp_verification WHERE email=%s", (email,))
-    db.commit()
-    cur.close()
-    db.close()
-
-    # Send credentials email
     email_sent = send_registration_success_email(email, raw_password)
-
     session.pop("verify_email", None)
 
     if email_sent:
-        flash("Registration successful! Credentials sent to your email.", "success")
+        flash(
+            "Verification complete! Credentials written to demo outbox (/outbox)."
+            if config.DEMO_MODE
+            else "Registration successful! Credentials sent to your email.",
+            "success",
+        )
     else:
-        # Fallback if email fails
-        flash(f"Registration successful! Email failed. Your temporary password is: {raw_password}", "warning")
+        flash("Registration verified, but message delivery failed. Ask coordinator to reset your password.", "warning")
 
-    return redirect("/login")
+    return redirect(url_for("login"))
+
 
 @app.route("/resend_otp")
 def resend_otp():
     email = session.get("verify_email")
     if not email:
         flash("Session expired. Please register again.", "danger")
-        return redirect("/register")
+        return redirect(url_for("home"))
 
-    otp = generate_otp()
+    otp = generate_otp(6)
     expiry = datetime.now() + timedelta(minutes=10)
-
     db = get_db()
     cur = db.cursor()
-    cur.execute("""
-        UPDATE otp_verification
-        SET otp=%s, expires_at=%s
-        WHERE email=%s
-    """, (otp, expiry, email))
-    db.commit()
-    cur.close()
-    db.close()
+    try:
+        cur.execute("DELETE FROM otp_verification WHERE email = %s", (email,))
+        cur.execute(
+            "INSERT INTO otp_verification (email, otp, expires_at) VALUES (%s,%s,%s)",
+            (email, otp, expiry),
+        )
+        db.commit()
+    finally:
+        cur.close()
+        db.close()
 
     send_otp_email(email, otp)
-    flash("OTP resent successfully", "info")
-    return redirect("/verify")
+    flash("New OTP generated.", "info")
+    return redirect(url_for("verify"))
 
 
-# Blood request submission
-@app.route('/request_blood', methods=['POST'])
+# ===========================================================================
+# Phase 2: AI Request Intake (English / Hindi / Hinglish + PII Stripping)
+# ===========================================================================
+@app.route("/intake/parse", methods=["POST"])
+def intake_parse():
+    data = request.get_json(silent=True) or {}
+    raw_text = data.get("text") or request.form.get("text") or ""
+    result = intake_mod.parse_request_message(raw_text)
+    return jsonify(result)
+
+
+# ===========================================================================
+# Blood Request Submission & Signed Token Accept/Decline
+# ===========================================================================
+@app.route("/request_blood", methods=["POST"])
 def request_blood():
-    name = request.form['requester_name']
-    blood_group = request.form['blood_group']
-    location = request.form['location']
-    phone = request.form['phone']
-    email = request.form['email']
-    message = request.form.get('message')
+    name = (request.form.get("requester_name") or "").strip()
+    blood_group = (request.form.get("blood_group") or "").strip().upper()
+    component = (request.form.get("component") or "WHOLE_BLOOD").strip().upper()
+    units = max(1, min(20, _safe_int(request.form.get("units"), 1)))
+    hospital = (request.form.get("hospital") or "").strip()
+    location = (request.form.get("location") or hospital).strip()
+    phone = (request.form.get("phone") or "").strip()
+    email = (request.form.get("email") or "").strip().lower()
+    message = (request.form.get("message") or "").strip()
+    needed_by_raw = (request.form.get("needed_by") or "").strip()
+    needed_by_dt = parse_dt(needed_by_raw) if needed_by_raw else None
+    req_lat = _safe_float(request.form.get("latitude"))
+    req_lng = _safe_float(request.form.get("longitude"))
 
-    # Get location from form
-    try:
-        req_lat = float(request.form.get('latitude'))
-        req_lng = float(request.form.get('longitude'))
-    except (TypeError, ValueError):
-        req_lat = req_lng = None
-
-    db = get_db()
-    cursor = db.cursor()
+    if blood_group not in config.VALID_BLOOD_GROUPS:
+        flash("Please choose a valid blood group.", "danger")
+        return redirect(url_for("home"))
+    if component not in config.VALID_COMPONENTS:
+        component = "WHOLE_BLOOD"
 
     ticket_id = "TKT-" + uuid.uuid4().hex[:8].upper()
 
-    # 1️⃣ Insert blood request
-    cursor.execute("""
-        INSERT INTO blood_requests
-        (requester_name, blood_group, location, phone, email, message, created_at, ticket_id)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
-    """, (name, blood_group, location, phone, email, message, datetime.now(), ticket_id))
-
-    request_id = cursor.lastrowid
-    db.commit()
-
-    # 2️⃣ Find compatible verified donors (NEAREST FIRST)
-    compatible_groups = get_compatible_donor_groups(blood_group)
-    donors = []
-
-    if compatible_groups:
-        placeholders = ",".join(["%s"] * len(compatible_groups))
-
-        if req_lat is not None and req_lng is not None:
-            # Nearest donors first (within 50 km)
-            query = f"""
-                SELECT email, full_name, phone,
-                       (6371 * acos(
-                           cos(radians(%s)) * cos(radians(latitude))
-                         * cos(radians(longitude) - radians(%s))
-                         + sin(radians(%s)) * sin(radians(latitude))
-                       )) AS distance_km
-                FROM donors
-                WHERE blood_group IN ({placeholders})
-                  AND verified = TRUE
-                  AND latitude IS NOT NULL
-                  AND longitude IS NOT NULL
-                HAVING distance_km <= 50
-                ORDER BY distance_km ASC
-                LIMIT 20
+    # Phase 1: Request starts as PENDING_VERIFICATION. NO alerts sent until coordinator verifies!
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
             """
-            params = [req_lat, req_lng, req_lat] + list(compatible_groups)
-        else:
-            # Fallback if no location provided
-            query = f"""
-                SELECT email, full_name, phone, NULL AS distance_km
-                FROM donors
-                WHERE blood_group IN ({placeholders})
-                  AND verified = TRUE
-                LIMIT 20
-            """
-            params = list(compatible_groups)
+            INSERT INTO blood_requests
+            (ticket_id, requester_name, blood_group, component, units, hospital, location,
+             latitude, longitude, phone, email, message, needed_by, status, created_at)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'PENDING_VERIFICATION',%s)
+            """,
+            (
+                ticket_id,
+                name,
+                blood_group,
+                component,
+                units,
+                hospital,
+                location,
+                req_lat,
+                req_lng,
+                phone,
+                email,
+                message,
+                needed_by_dt,
+                datetime.now(),
+            ),
+        )
+        db.commit()
+    finally:
+        cursor.close()
+        db.close()
 
-        cursor.execute(query, params)
-        donors = cursor.fetchall()
-
-    cursor.close()
-    db.close()
-
-    # 3️⃣ Email requester
-    send_email(
+    send_message(
         email,
-        "🎫 Your Blood Request Ticket ID",
-        f"""Dear {name},
-
-Your blood request has been submitted successfully.
-
-🩸 Blood Group: {blood_group}
-📍 Location: {location}
-🎫 Ticket ID: {ticket_id}
-
-We are notifying the nearest compatible donors first.
-
-Thank you,
-Team Rakt Dhara
-"""
+        f"Request Received — {ticket_id}",
+        (
+            f"Your blood request ({blood_group}, {component}, {units} unit(s)) at "
+            f"{hospital or location} has been received.\n"
+            f"Ticket ID: {ticket_id}\n"
+            "Status: PENDING_VERIFICATION — no donor alerts will be sent until the "
+            "blood centre coordinator verifies this request."
+        ),
+        category="NOTIFICATION",
     )
 
-    # 4️⃣ Email donors (already sorted nearest → farthest)
-    BASE_URL = "http://127.0.0.1:5000"   # change after deployment
-    subject = f"🩸 Urgent Blood Needed: {blood_group}"
-
-    for donor in donors:
-        donor_email = donor[0]
-        donor_name  = donor[1]
-        distance    = donor[3] if len(donor) > 3 else None
-
-        accept_link  = f"{BASE_URL}/accept_request?request_id={request_id}&donor_email={donor_email}"
-        decline_link = f"{BASE_URL}/decline_request?request_id={request_id}&donor_email={donor_email}"
-
-        distance_text = f"{distance:.1f} km away" if distance is not None else "Distance unknown"
-
-        body = f"""Dear {donor_name},
-
-🩸 URGENT BLOOD REQUIREMENT 🩸
-
-Patient Name : {name}
-Blood Group  : {blood_group}
-Location     : {location}
-Distance     : {distance_text}
-Ticket ID    : {ticket_id}
-
-You are one of the nearest compatible donors.
-
-Please respond:
-
-✅ ACCEPT  → {accept_link}
-❌ DECLINE → {decline_link}
-
-Thank you for saving lives ❤️
-— Team Rakt Dhara
-"""
-        send_email(donor_email, subject, body)
-
-    flash(f"Blood request submitted! Nearest donors are being notified. Ticket ID: {ticket_id}", "success")
+    flash(
+        f"Request submitted! Ticket ID: {ticket_id}. Awaiting coordinator verification before alerts are sent.",
+        "success",
+    )
     return redirect(url_for("home"))
 
-# Donor accepts request
-@app.route('/accept_request')
-def accept_request():
-    try:
-        request_id = int(request.args.get("request_id", 0))
-    except (TypeError, ValueError):
-        return "Invalid request ID", 400
 
-    donor_email = request.args.get("donor_email")
-    if not request_id or not donor_email:
-        return "Invalid link", 400
-
-    db = get_db()
-    cursor = db.cursor()
-    cursor.execute("""
-        INSERT INTO donor_responses (request_id, donor_email, response, responded_at)
-        VALUES (%s, %s, 'YES', NOW())
-        ON DUPLICATE KEY UPDATE response='YES', responded_at=NOW()
-    """, (request_id, donor_email))
-    db.commit()
-
-    cursor.execute("SELECT full_name, phone, blood_group FROM donors WHERE email=%s", (donor_email,))
-    donor_info = cursor.fetchone()
-    cursor.execute("SELECT email, ticket_id FROM blood_requests WHERE id=%s", (request_id,))
-    requester = cursor.fetchone()
-    cursor.close()
-    db.close()
-
-    if requester:
-        requester_email, ticket_id = requester
-        donor_msg = f"👤 {donor_info[0]}, 📞 {donor_info[1]}, 🩸 {donor_info[2]}" if donor_info else donor_email
-        send_email(
-            requester_email,
-            "✅ Donor Accepted",
-            f"A donor has accepted your blood request.\nTicket ID: {ticket_id}\nDonor Details:\n{donor_msg}"
+def _handle_signed_alert_link(expected_response: str):
+    token_str = request.args.get("token", "").strip()
+    payload, err = consume_action_token(token_str, expected_purpose="ALERT_RESPONSE")
+    if err:
+        messages = {
+            "missing_token": "Missing response token. Unsigned links are not accepted.",
+            "expired_token": "This response link has expired.",
+            "invalid_token": "Invalid or forged response link.",
+            "already_used": "This response link has already been used.",
+            "wrong_purpose": "This link is not valid for blood request responses.",
+            "unknown_token": "Unknown or revoked response link.",
+        }
+        return (
+            render_template(
+                "action_result.html",
+                ok=False,
+                title="Link Rejected",
+                message=messages.get(err, "This response link is invalid."),
+            ),
+            400,
         )
 
-    return "Thank you for agreeing to donate! Requester notified."
+    if (payload.get("response") or "").upper() != expected_response:
+        return (
+            render_template(
+                "action_result.html",
+                ok=False,
+                title="Link Mismatch",
+                message="Token action does not match this endpoint.",
+            ),
+            400,
+        )
 
-
-# Donor declines request
-@app.route('/decline_request')
-def decline_request():
-    try:
-        request_id = int(request.args.get("request_id", 0))
-    except (TypeError, ValueError):
-        return "Invalid request ID", 400
-
-    donor_email = request.args.get("donor_email")
-    if not request_id or not donor_email:
-        return "Invalid link", 400
-
-    db = get_db()
-    cursor = db.cursor()
-    cursor.execute("""
-        INSERT INTO donor_responses (request_id, donor_email, response)
-        VALUES (%s, %s, 'NO')
-        ON DUPLICATE KEY UPDATE response='NO', responded_at=NOW()
-    """, (request_id, donor_email))
-    db.commit()
-    cursor.close()
-    db.close()
-    return "You have declined this request."
-
-
-# Feedback
-@app.route('/feedback')
-def feedback():
-    return render_template("feedback.html", current_year=datetime.now().year)
-
-
-@app.route('/submit_feedback', methods=['POST'])
-def submit_feedback():
-    name = request.form.get("name")
-    email = request.form.get("email")
-    message = request.form.get("message")
-
-    db = get_db()
-    cursor = db.cursor()
-    cursor.execute(
-        "INSERT INTO feedback (name, email, message) VALUES (%s, %s, %s)",
-        (name, email, message)
+    matching_mod.handle_alert_response(payload, expected_response=expected_response)
+    if expected_response == "YES":
+        msg = "Thank you for agreeing to donate! The requester has been notified. Final screening happens at the blood centre."
+    else:
+        msg = "You have declined this request. The system is automatically alerting the next eligible donor."
+    return render_template(
+        "action_result.html",
+        ok=True,
+        title="Response Recorded",
+        message=msg,
     )
-    db.commit()
-    cursor.close()
-    db.close()
 
+
+@app.route("/accept_request")
+def accept_request():
+    return _handle_signed_alert_link("YES")
+
+
+@app.route("/decline_request")
+def decline_request():
+    return _handle_signed_alert_link("NO")
+
+
+# ===========================================================================
+# Demo Outbox Viewer (Phase 1+ safe demo inspection)
+# ===========================================================================
+@app.route("/outbox")
+def outbox_view():
+    if not config.DEMO_MODE and not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    category = request.args.get("category") or None
+    messages = get_outbox_messages(limit=100, category=category)
+    return render_template("outbox.html", messages=messages, active_category=category)
+
+
+# ===========================================================================
+# Feedback
+# ===========================================================================
+@app.route("/feedback")
+def feedback():
+    return render_template("feedback.html")
+
+
+@app.route("/submit_feedback", methods=["POST"])
+def submit_feedback():
+    name = (request.form.get("name") or "").strip()
+    email = (request.form.get("email") or "").strip()
+    message = (request.form.get("message") or "").strip()
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "INSERT INTO feedback (name, email, message) VALUES (%s, %s, %s)",
+            (name, email, message),
+        )
+        db.commit()
+    finally:
+        cursor.close()
+        db.close()
     flash("Thank you for your feedback!", "success")
     return redirect(url_for("feedback"))
 
 
-# -------- Forgot Password Flow --------
-@app.route('/reset_password', methods=['GET', 'POST'])
+# ===========================================================================
+# Authentication & Password Reset
+# ===========================================================================
+@app.route("/reset_password", methods=["GET", "POST"])
 def reset_password():
-    if request.method == 'POST':
-        email = request.form['email']
-        otp = random.randint(1000, 9999)
-        otp_store[email] = {"otp": otp}
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        otp = generate_otp(6)
+        otp_store[email] = {"otp": otp, "expires_at": datetime.now() + timedelta(minutes=10)}
         send_otp_email(email, otp)
-        flash("OTP sent to your email. Please verify.", "info")
+        flash("OTP sent (check /outbox in demo mode).", "info")
         return render_template("verify_reset.html", email=email)
     return render_template("forgot_password.html")
 
 
-@app.route('/verify_reset', methods=['POST'])
+@app.route("/verify_reset", methods=["POST"])
 def verify_reset():
-    email = request.form['email']
-    otp = request.form['otp']
-    new_password = request.form['new_password']
-    confirm_password = request.form['confirm_password']
+    email = (request.form.get("email") or "").strip().lower()
+    otp = (request.form.get("otp") or "").strip()
+    new_password = request.form.get("new_password") or ""
+    confirm_password = request.form.get("confirm_password") or ""
 
-    if email not in otp_store or str(otp_store[email]["otp"]) != otp:
-        flash("❌ Invalid OTP", "danger")
+    entry = otp_store.get(email)
+    if not entry or entry["otp"] != otp or datetime.now() > entry["expires_at"]:
+        flash("Invalid or expired OTP.", "danger")
         return render_template("verify_reset.html", email=email)
 
     if new_password != confirm_password:
-        flash("❌ Passwords do not match", "danger")
+        flash("Passwords do not match.", "danger")
         return render_template("verify_reset.html", email=email)
 
-    if not re.match(r'^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$', new_password):
-        flash("❌ Password must be at least 8 characters, include uppercase, number, and special character", "danger")
+    if not re.match(r"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$", new_password):
+        flash("Password must be 8+ chars with uppercase, lowercase, number, and special character.", "danger")
         return render_template("verify_reset.html", email=email)
 
-    hashed_pw = generate_password_hash(new_password)
     db = get_db()
     cursor = db.cursor()
-    cursor.execute("UPDATE donors SET password_code=%s WHERE email=%s", (hashed_pw, email))
-    db.commit()
-    cursor.close()
-    db.close()
-
-    del otp_store[email]
-    flash("✅ Password reset successful! Please login with your new password.", "success")
-    return redirect(url_for("login"))
-
-
-# ---------------- User Login ----------------
-@app.route('/login', methods=['GET', 'POST'])
-def login():
-    if request.method == 'POST':
-        email = request.form['email']
-        password = request.form['password']
-
-        db = get_db()
-        cursor = db.cursor()
+    try:
         cursor.execute(
-            "SELECT password_code FROM donors WHERE email=%s AND verified=TRUE",
-            (email,)
+            "UPDATE donors SET password_code = %s WHERE email = %s",
+            (generate_password_hash(new_password), email),
         )
-        row = cursor.fetchone()
+        db.commit()
+    finally:
         cursor.close()
         db.close()
 
-        if row and check_password_hash(row[0], password):
-            session['user_email'] = email
-            return redirect(url_for('dashboard'))
-
-        flash("Invalid credentials", "danger")
-    return render_template("login.html")
+    otp_store.pop(email, None)
+    flash("Password reset successful! Please log in.", "success")
+    return redirect(url_for("login"))
 
 
-# ---------------- Change Password ----------------
-@app.route('/change_password', methods=['GET', 'POST'])
-def change_password():
-    if "user_email" not in session:
-        flash("⚠ Please log in first", "warning")
-        return redirect(url_for("login"))
-
-    email = session["user_email"]
-
-    if request.method == 'POST':
-        old_password = request.form['old_password']
-        new_password = request.form['new_password']
-        confirm_password = request.form['confirm_password']
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
 
         db = get_db()
         cursor = db.cursor()
         try:
-            cursor.execute("SELECT password_code FROM donors WHERE email=%s", (email,))
-            row = cursor.fetchone()
-
-            if not row:
-                flash("❌ Email not registered", "danger")
-                return render_template("change_password.html")
-
-            if not check_password_hash(row[0], old_password):
-                flash("❌ Old password is incorrect", "danger")
-                return render_template("change_password.html")
-
-            if new_password != confirm_password:
-                flash("❌ Passwords do not match", "danger")
-                return render_template("change_password.html")
-
-            if not re.match(r'^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$', new_password):
-                flash("❌ Password must be at least 8 characters, include uppercase, number, and special character", "danger")
-                return render_template("change_password.html")
-
-            new_pass_hash = generate_password_hash(new_password)
             cursor.execute(
-                "UPDATE donors SET password_code=%s WHERE email=%s",
-                (new_pass_hash, email)
+                "SELECT password_code FROM donors WHERE email = %s AND verified = 1",
+                (email,),
             )
-            db.commit()
-
-            flash("✅ Password changed successfully! Please login again.", "success")
-            session.pop("user_email", None)
-            return redirect(url_for("login"))
-
+            row = cursor.fetchone()
         finally:
             cursor.close()
             db.close()
 
+        if row and row[0] and check_password_hash(row[0], password):
+            session["user_email"] = email
+            return redirect(url_for("dashboard"))
+
+        flash("Invalid credentials or account not yet verified.", "danger")
+    return render_template("login.html")
+
+
+@app.route("/change_password", methods=["GET", "POST"])
+def change_password():
+    if "user_email" not in session:
+        flash("Please log in first.", "warning")
+        return redirect(url_for("login"))
+
+    email = session["user_email"]
+    if request.method == "POST":
+        old_password = request.form.get("old_password") or ""
+        new_password = request.form.get("new_password") or ""
+        confirm_password = request.form.get("confirm_password") or ""
+
+        db = get_db()
+        cursor = db.cursor()
+        try:
+            cursor.execute("SELECT password_code FROM donors WHERE email = %s", (email,))
+            row = cursor.fetchone()
+            if not row or not row[0] or not check_password_hash(row[0], old_password):
+                flash("Old password is incorrect.", "danger")
+                return render_template("change_password.html")
+            if new_password != confirm_password:
+                flash("Passwords do not match.", "danger")
+                return render_template("change_password.html")
+            if not re.match(r"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$", new_password):
+                flash("Password must be 8+ chars with uppercase, lowercase, number, and special character.", "danger")
+                return render_template("change_password.html")
+
+            cursor.execute(
+                "UPDATE donors SET password_code = %s WHERE email = %s",
+                (generate_password_hash(new_password), email),
+            )
+            db.commit()
+        finally:
+            cursor.close()
+            db.close()
+
+        session.pop("user_email", None)
+        flash("Password changed successfully! Please log in again.", "success")
+        return redirect(url_for("login"))
+
     return render_template("change_password.html")
 
 
-# ---------------- Single clean Logout ----------------
-@app.route('/logout')
+@app.route("/logout")
 def logout():
-    session.clear()
+    session.pop("user_email", None)
     flash("You have been logged out successfully.", "info")
-    return redirect(url_for('login'))
+    return redirect(url_for("login"))
 
 
-# ---------------- Admin ----------------
-ADMIN_EMAIL = "uitbloodbank@gmail.com"
-ADMIN_PASSWORD_HASH = generate_password_hash("Admin@123")
-
-
-@app.route('/admin', methods=['GET', 'POST'])
+# ===========================================================================
+# Admin / Coordinator Portal
+# ===========================================================================
+@app.route("/admin", methods=["GET", "POST"])
 def admin_login():
-    if request.method == 'POST':
-        email = request.form['email']
-        password = request.form['password']
-        if email == ADMIN_EMAIL and check_password_hash(ADMIN_PASSWORD_HASH, password):
-            session['admin'] = True
-            return redirect(url_for('admin_dashboard'))
-        flash("Invalid credentials", "danger")
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
+        if ADMIN_EMAIL and ADMIN_PASSWORD_HASH and email == ADMIN_EMAIL.lower() and check_password_hash(ADMIN_PASSWORD_HASH, password):
+            session["admin"] = True
+            session["admin_email"] = ADMIN_EMAIL
+            return redirect(url_for("admin_dashboard"))
+        flash("Invalid coordinator credentials.", "danger")
     return render_template("admin_login.html")
 
 
 @app.route("/admin/feedback")
 def admin_feedback():
-    if not session.get('admin'):
-        return redirect(url_for('admin_login'))
-
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
     db = get_db()
-    cursor = db.cursor()
-    cursor.execute(
-        "SELECT id, name, email, message, created_at FROM feedback ORDER BY created_at DESC"
-    )
-    feedbacks = cursor.fetchall()
-    cursor.close()
-    db.close()
-
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT id, name, email, message, created_at FROM feedback ORDER BY created_at DESC")
+        feedbacks = cursor.fetchall()
+    finally:
+        cursor.close()
+        db.close()
     return render_template("admin_feedback.html", feedbacks=feedbacks)
 
 
-@app.route('/admin/dashboard')
+@app.route("/admin/dashboard")
 def admin_dashboard():
-    if not session.get('admin'):
-        return redirect(url_for('admin_login'))
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
 
     db = get_db()
     cursor = db.cursor(dictionary=True)
+    try:
+        # Phase 0: NO Aadhaar, health_condition, medications, or travel_history selected!
+        cursor.execute(
+            """
+            SELECT
+                id, full_name, occupation, dob, gender, blood_group, weight,
+                permanent_address, current_location, email, phone, whatsapp_number,
+                verified, available, deferred_until, last_donation_date, last_alerted_at,
+                created_at, updated_at
+            FROM donors
+            ORDER BY id DESC
+            """
+        )
+        donors = cursor.fetchall()
 
-    cursor.execute("""
-        SELECT
-            id, full_name, occupation, dob, gender, blood_group, weight,
-            permanent_address, current_location, email, phone, whatsapp_number,
-            aadhar_number, health_condition, medications, travel_history,
-            verified, age_consent, donation_consent, created_at, updated_at
-        FROM donors
-        ORDER BY id DESC
-    """)
-    donors = cursor.fetchall()
+        cursor.execute("SELECT * FROM blood_requests ORDER BY created_at DESC")
+        blood_requests = cursor.fetchall()
 
-    cursor.execute("""
-        SELECT
-            id, ticket_id, requester_name, blood_group, location, phone, email,
-            message, status, requester_closed, donor_closed, closed_at, created_at
-        FROM blood_requests
-        ORDER BY created_at DESC
-    """)
-    blood_requests = cursor.fetchall()
+        cursor.execute("SELECT * FROM alerts ORDER BY sent_at DESC")
+        all_alerts = cursor.fetchall()
+        request_alerts: dict[int, list] = {}
+        for al in all_alerts:
+            request_alerts.setdefault(int(al["request_id"]), []).append(al)
 
-    request_responses = {}
-    for req in blood_requests:
-        cursor.execute("""
-            SELECT id, request_id, donor_email, response, responded_at
-            FROM donor_responses
-            WHERE request_id = %s
-            ORDER BY responded_at DESC
-        """, (req["id"],))
-        request_responses[req["id"]] = cursor.fetchall()
+        cursor.execute("SELECT id, name, email, message, created_at FROM feedback ORDER BY created_at DESC")
+        feedbacks = cursor.fetchall()
 
-    cursor.execute("""
-        SELECT id, name, email, message, created_at
-        FROM feedback
-        ORDER BY created_at DESC
-    """)
-    feedbacks = cursor.fetchall()
+        cursor.execute(
+            """
+            SELECT f.*, d.full_name FROM followups f
+            JOIN donors d ON f.donor_id = d.id
+            ORDER BY f.id DESC
+            """
+        )
+        followups = cursor.fetchall()
 
-    cursor.close()
-    db.close()
+        cursor.execute(
+            """
+            SELECT a.*, d.full_name, s.place, s.start_time, s.camp_code
+            FROM appointments a
+            JOIN donors d ON a.donor_id = d.id
+            JOIN slots s ON a.slot_id = s.id
+            ORDER BY s.start_time DESC
+            """
+        )
+        appts = cursor.fetchall()
 
+        cursor.execute("SELECT DISTINCT camp_code FROM slots WHERE camp_code IS NOT NULL AND is_active = 1")
+        camp_codes = [r["camp_code"] for r in cursor.fetchall()]
+    finally:
+        cursor.close()
+        db.close()
+
+    flagged_count = sum(1 for f in followups if f.get("staff_flagged") and not f.get("flag_resolved"))
     return render_template(
         "admin_dashboard.html",
         donors=donors,
         blood_requests=blood_requests,
-        request_responses=request_responses,
-        feedbacks=feedbacks
+        request_alerts=request_alerts,
+        feedbacks=feedbacks,
+        followups=followups,
+        flagged_count=flagged_count,
+        appointments=appts,
+        camp_codes=camp_codes,
     )
 
 
-@app.route("/admin/delete_feedback/<int:feedback_id>")
+@app.route("/admin/requests/<int:req_id>/verify", methods=["POST"])
+def admin_verify_request(req_id):
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    res = matching_mod.verify_request(req_id, coordinator=session.get("admin_email", "coordinator"))
+    if res.get("status") == "ESCALATED":
+        flash(f"Request escalated to coordinator ({res.get('reason', 'no donors')}).", "warning")
+    else:
+        flash(
+            f"Request verified! Wave {res.get('wave', 1)} sent {res.get('alerts_sent', 0)} alert(s) to Demo Outbox (/outbox).",
+            "success",
+        )
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/admin/requests/<int:req_id>/advance_wave", methods=["POST"])
+def admin_advance_wave(req_id):
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    res = matching_mod.advance_request_wave(req_id, force_next=True)
+    flash(f"Wave tick complete: status={res.get('status')}, alerts_sent={res.get('alerts_sent', 0)}.", "info")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/admin/alerts/<int:alert_id>/donated", methods=["POST"])
+def admin_mark_alert_donated(alert_id):
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT donor_id FROM alerts WHERE id = %s", (alert_id,))
+        row = cur.fetchone()
+    finally:
+        cur.close()
+        db.close()
+    if not row:
+        flash("Alert not found.", "danger")
+        return redirect(url_for("admin_dashboard"))
+
+    res = followup_mod.mark_donated(donor_id=int(row["donor_id"]), alert_id=alert_id)
+    flash(
+        f"Marked DONATED. Bilingual aftercare sent to outbox; next eligible date: {res.get('next_eligible_date')}.",
+        "success",
+    )
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/admin/appointments/<int:appt_id>/donated", methods=["POST"])
+def admin_mark_appointment_donated(appt_id):
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT donor_id FROM appointments WHERE id = %s", (appt_id,))
+        row = cur.fetchone()
+    finally:
+        cur.close()
+        db.close()
+    if not row:
+        flash("Appointment not found.", "danger")
+        return redirect(url_for("admin_dashboard"))
+
+    res = followup_mod.mark_donated(donor_id=int(row["donor_id"]), appointment_id=appt_id)
+    flash(
+        f"Marked DONATED. Bilingual aftercare sent to outbox; next eligible date: {res.get('next_eligible_date')}.",
+        "success",
+    )
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/admin/followups/send_checkins", methods=["POST"])
+def admin_send_checkins():
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    force = request.form.get("force") == "1"
+    sent = followup_mod.send_due_checkins(force=force)
+    flash(f"Sent {len(sent)} next-day check-in message(s) to outbox.", "info")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/admin/followups/send_reminders", methods=["POST"])
+def admin_send_reminders():
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    sent = followup_mod.send_due_eligibility_reminders()
+    flash(f"Sent {len(sent)} eligibility reminder(s) to outbox.", "info")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/admin/followups/<int:followup_id>/resolve", methods=["POST"])
+def admin_resolve_followup(followup_id):
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    db = get_db()
+    cur = db.cursor()
+    try:
+        cur.execute("UPDATE followups SET flag_resolved = 1 WHERE id = %s", (followup_id,))
+        db.commit()
+    finally:
+        cur.close()
+        db.close()
+    flash("Staff flag marked resolved.", "success")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/admin/delete_feedback/<int:feedback_id>", methods=["POST"])
 def admin_delete_feedback(feedback_id):
-    if not session.get('admin'):
-        return redirect(url_for('admin_login'))
-
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
     db = get_db()
     cursor = db.cursor()
-    cursor.execute("DELETE FROM feedback WHERE id=%s", (feedback_id,))
-    db.commit()
-    cursor.close()
-    db.close()
-
-    flash("🗑️ Feedback deleted successfully.", "danger")
+    try:
+        cursor.execute("DELETE FROM feedback WHERE id = %s", (feedback_id,))
+        db.commit()
+    finally:
+        cursor.close()
+        db.close()
+    flash("Feedback deleted.", "danger")
     return redirect(url_for("admin_dashboard"))
 
 
-@app.route('/admin/delete_request/<int:req_id>')
+@app.route("/admin/delete_request/<int:req_id>", methods=["POST"])
 def admin_delete_request(req_id):
-    if not session.get('admin'):
-        return redirect(url_for('admin_login'))
-
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
     db = get_db()
     cursor = db.cursor()
-    cursor.execute("DELETE FROM blood_requests WHERE id=%s", (req_id,))
-    db.commit()
-    cursor.close()
-    db.close()
+    try:
+        cursor.execute("DELETE FROM blood_requests WHERE id = %s", (req_id,))
+        db.commit()
+    finally:
+        cursor.close()
+        db.close()
+    flash("Request deleted.", "success")
+    return redirect(url_for("admin_dashboard"))
 
-    flash("✅ Request deleted successfully.", "success")
-    return redirect(url_for('admin_dashboard'))
 
-
-@app.route('/admin/logout')
+@app.route("/admin/logout")
 def admin_logout():
-    session.pop('admin', None)
-    return redirect(url_for('admin_login'))
+    session.pop("admin", None)
+    session.pop("admin_email", None)
+    return redirect(url_for("admin_login"))
 
 
-@app.route("/admin/verify/<int:donor_id>")
+@app.route("/admin/verify/<int:donor_id>", methods=["POST"])
 def admin_verify(donor_id):
-    if not session.get('admin'):
-        return redirect(url_for('admin_login'))
-
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
     db = get_db()
     cursor = db.cursor()
-    cursor.execute("UPDATE donors SET verified=TRUE WHERE id=%s", (donor_id,))
-    db.commit()
-    cursor.close()
-    db.close()
-
-    flash("✅ Donor verified successfully.", "success")
+    try:
+        cursor.execute("UPDATE donors SET verified = 1 WHERE id = %s", (donor_id,))
+        db.commit()
+    finally:
+        cursor.close()
+        db.close()
+    flash("Donor verified.", "success")
     return redirect(url_for("admin_dashboard"))
 
 
-@app.route("/admin/unverify/<int:donor_id>")
+@app.route("/admin/unverify/<int:donor_id>", methods=["POST"])
 def admin_unverify(donor_id):
-    if not session.get('admin'):
-        return redirect(url_for('admin_login'))
-
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
     db = get_db()
     cursor = db.cursor()
-    cursor.execute("UPDATE donors SET verified=FALSE WHERE id=%s", (donor_id,))
-    db.commit()
-    cursor.close()
-    db.close()
-
-    flash("❌ Donor unverified successfully.", "warning")
+    try:
+        cursor.execute("UPDATE donors SET verified = 0 WHERE id = %s", (donor_id,))
+        db.commit()
+    finally:
+        cursor.close()
+        db.close()
+    flash("Donor unverified.", "warning")
     return redirect(url_for("admin_dashboard"))
 
 
-@app.route("/admin/reset_password/<int:donor_id>")
+@app.route("/admin/reset_password/<int:donor_id>", methods=["POST"])
 def admin_reset_password(donor_id):
-    if not session.get('admin'):
-        return redirect(url_for('admin_login'))
-
-    # Properly hashed default password
-    default_hashed = generate_password_hash("123456")
-
-    db = get_db()
-    cursor = db.cursor()
-    cursor.execute(
-        "UPDATE donors SET password_code=%s WHERE id=%s",
-        (default_hashed, donor_id)
-    )
-    db.commit()
-    cursor.close()
-    db.close()
-
-    flash("🔑 Password reset to default (123456) for donor.", "info")
-    return redirect(url_for("admin_dashboard"))
-
-
-@app.route("/admin/delete/<int:donor_id>")
-def admin_delete(donor_id):
-    if not session.get('admin'):
-        return redirect(url_for('admin_login'))
-
-    db = get_db()
-    cursor = db.cursor()
-    cursor.execute("DELETE FROM donors WHERE id=%s", (donor_id,))
-    db.commit()
-    cursor.close()
-    db.close()
-
-    flash("🗑️ Donor deleted successfully.", "danger")
-    return redirect(url_for("admin_dashboard"))
-
-
-# ---------------- Dashboard Stats Helper ----------------
-def get_dashboard_stats():
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    new_temp = generate_password()
     db = get_db()
     cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT email FROM donors WHERE id = %s", (donor_id,))
+        donor = cursor.fetchone()
+        if donor:
+            cursor.execute(
+                "UPDATE donors SET password_code = %s WHERE id = %s",
+                (generate_password_hash(new_temp), donor_id),
+            )
+            db.commit()
+            send_message(
+                donor["email"],
+                "Password Reset by Coordinator — RaktDhara",
+                f"Your temporary password has been reset to: {new_temp}\nPlease log in and change it immediately.",
+                category="ACCOUNT",
+            )
+    finally:
+        cursor.close()
+        db.close()
+    flash("Password reset to a new random temporary password (sent to outbox in demo mode).", "info")
+    return redirect(url_for("admin_dashboard"))
 
-    cursor.execute("SELECT COUNT(*) AS total_donors FROM donors")
-    total_donors = cursor.fetchone()["total_donors"]
 
-    cursor.execute("SELECT COUNT(*) AS open_tickets FROM blood_requests WHERE status='OPEN'")
-    open_tickets = cursor.fetchone()["open_tickets"]
+@app.route("/admin/delete/<int:donor_id>", methods=["POST"])
+def admin_delete(donor_id):
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute("DELETE FROM donors WHERE id = %s", (donor_id,))
+        db.commit()
+    finally:
+        cursor.close()
+        db.close()
+    flash("Donor deleted.", "danger")
+    return redirect(url_for("admin_dashboard"))
 
-    cursor.execute("SELECT COUNT(*) AS closed_tickets FROM blood_requests WHERE status='CLOSED'")
-    closed_tickets = cursor.fetchone()["closed_tickets"]
 
-    cursor.execute("SELECT COUNT(DISTINCT email) AS total_requestors FROM blood_requests")
-    total_requestors = cursor.fetchone()["total_requestors"]
+@app.route("/admin/slots/create", methods=["POST"])
+def admin_create_slot():
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    place = (request.form.get("place") or "").strip()
+    start_time = (request.form.get("start_time") or "").strip()
+    capacity = max(1, _safe_int(request.form.get("capacity"), 1))
+    camp_code = (request.form.get("camp_code") or "").strip().upper() or None
+    if not place or not start_time:
+        flash("Place and start time are required.", "danger")
+        return redirect(url_for("admin_dashboard"))
+    appt_mod.create_slot(place=place, start_time=start_time.replace("T", " "), capacity=capacity, camp_code=camp_code)
+    flash("Slot created.", "success")
+    return redirect(url_for("admin_dashboard"))
 
-    cursor.close()
-    db.close()
 
+# ===========================================================================
+# Donor Dashboard & My Requests
+# ===========================================================================
+def get_dashboard_stats() -> dict:
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT COUNT(*) AS cnt FROM donors")
+        total_donors = cursor.fetchone()["cnt"]
+        cursor.execute("SELECT COUNT(*) AS cnt FROM blood_requests WHERE status IN ('PENDING_VERIFICATION','VERIFIED','MATCHING','OPEN')")
+        open_tickets = cursor.fetchone()["cnt"]
+        cursor.execute("SELECT COUNT(*) AS cnt FROM blood_requests WHERE status IN ('CLOSED','FULFILLED')")
+        closed_tickets = cursor.fetchone()["cnt"]
+        cursor.execute("SELECT COUNT(DISTINCT email) AS cnt FROM blood_requests")
+        total_requestors = cursor.fetchone()["cnt"]
+    finally:
+        cursor.close()
+        db.close()
     return {
         "total_donors": total_donors,
         "open_tickets": open_tickets,
@@ -899,48 +997,79 @@ def dashboard():
         return redirect(url_for("login"))
 
     user_email = session["user_email"]
-
     db = get_db()
     cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """
+            SELECT id, full_name, occupation, dob, gender, blood_group, weight,
+                   permanent_address, current_location, email, phone, whatsapp_number,
+                   verified, available, deferred_until, last_donation_date
+            FROM donors WHERE email = %s
+            """,
+            (user_email,),
+        )
+        user = cursor.fetchone()
+        if not user:
+            session.pop("user_email", None)
+            return redirect(url_for("login"))
 
-    cursor.execute("SELECT * FROM donors WHERE email=%s", (user_email,))
-    user = cursor.fetchone()
+        cursor.execute("SELECT * FROM blood_requests ORDER BY created_at DESC")
+        blood_requests = cursor.fetchall()
 
-    cursor.execute("SELECT * FROM blood_requests ORDER BY created_at DESC")
-    blood_requests = cursor.fetchall()
+        cursor.execute(
+            "SELECT * FROM blood_requests WHERE email = %s ORDER BY created_at DESC",
+            (user_email,),
+        )
+        my_requests = cursor.fetchall()
 
-    cursor.execute(
-        "SELECT * FROM blood_requests WHERE email=%s ORDER BY created_at DESC",
-        (user_email,)
-    )
-    my_requests = cursor.fetchall()
+        # Phase 0 FIX: Star Donors query NOW includes `donation_count`!
+        cursor.execute(
+            """
+            SELECT s.full_name, s.blood_group, s.email,
+                   COUNT(*) AS donation_count
+            FROM donor_responses dr
+            JOIN blood_requests br ON dr.request_id = br.id
+            LEFT JOIN donors s ON dr.donor_email = s.email
+            WHERE dr.response = 'YES' AND br.status IN ('CLOSED', 'FULFILLED')
+            GROUP BY s.full_name, s.blood_group, s.email
+            ORDER BY donation_count DESC
+            LIMIT 5
+            """
+        )
+        star_donors = cursor.fetchall()
 
-    cursor.execute("""
-        SELECT br.*, dr.responded_at
-        FROM blood_requests br
-        JOIN donor_responses dr ON br.id = dr.request_id
-        WHERE dr.donor_email=%s
-        ORDER BY dr.responded_at DESC
-    """, (user_email,))
-    donor_requests = cursor.fetchall()
+        # User's own active alerts (so logged-in donors can respond via signed link)
+        cursor.execute(
+            """
+            SELECT a.*, br.ticket_id, br.blood_group, br.component, br.hospital, br.location
+            FROM alerts a
+            JOIN blood_requests br ON a.request_id = br.id
+            WHERE a.donor_id = %s
+            ORDER BY a.sent_at DESC LIMIT 20
+            """,
+            (user["id"],),
+        )
+        my_alerts = cursor.fetchall()
 
-    cursor.execute("SELECT COUNT(*) AS total_donors FROM donors WHERE blood_group IS NOT NULL")
-    total_donors = cursor.fetchone()["total_donors"]
+        # User's own appointments
+        cursor.execute(
+            """
+            SELECT a.*, s.place, s.start_time, s.camp_code
+            FROM appointments a
+            JOIN slots s ON a.slot_id = s.id
+            WHERE a.donor_id = %s
+            ORDER BY s.start_time DESC
+            """,
+            (user["id"],),
+        )
+        my_appointments = cursor.fetchall()
+    finally:
+        cursor.close()
+        db.close()
 
-    cursor.execute("""
-        SELECT DISTINCT s.full_name, s.blood_group, s.email, dr.responded_at
-        FROM donor_responses dr
-        JOIN blood_requests br ON dr.request_id = br.id
-        LEFT JOIN donors s ON dr.donor_email = s.email
-        WHERE dr.response='YES' AND br.status='CLOSED'
-        ORDER BY dr.responded_at DESC
-        LIMIT 5
-    """)
-    star_donors = cursor.fetchall()
-
-    cursor.close()
-    db.close()
-
+    # Phase 0 FIX: Donor can donate TO `donate_to` groups (NOT `receive_from`!)
+    compatible_recipient_groups = matching_mod.get_compatible_recipient_groups(user.get("blood_group"))
     stats = get_dashboard_stats()
 
     return render_template(
@@ -948,10 +1077,11 @@ def dashboard():
         user=user,
         blood_requests=blood_requests,
         my_requests=my_requests,
-        donor_requests=donor_requests,
-        compatible_groups=get_compatible_donor_groups(user.get("blood_group") if user else None),
+        my_alerts=my_alerts,
+        my_appointments=my_appointments,
+        compatible_groups=compatible_recipient_groups,
         star_donors=star_donors,
-        **stats
+        **stats,
     )
 
 
@@ -961,104 +1091,277 @@ def my_requests():
         return redirect(url_for("login"))
 
     email = session["user_email"]
-
     db = get_db()
     cursor = db.cursor(dictionary=True)
-    cursor.execute(
-        "SELECT * FROM blood_requests WHERE email=%s ORDER BY created_at DESC",
-        (email,)
+    try:
+        cursor.execute("SELECT * FROM blood_requests WHERE email = %s ORDER BY created_at DESC", (email,))
+        reqs = cursor.fetchall()
+        for r in reqs:
+            cursor.execute(
+                """
+                SELECT s.full_name, s.phone, s.blood_group, dr.donor_email, dr.response, dr.responded_at
+                FROM donor_responses dr
+                LEFT JOIN donors s ON dr.donor_email = s.email
+                WHERE dr.request_id = %s
+                ORDER BY dr.responded_at DESC
+                """,
+                (r["id"],),
+            )
+            responses = cursor.fetchall()
+            r["responses"] = responses
+            r["summary"] = {
+                "yes": sum(1 for x in responses if x["response"] == "YES"),
+                "no": sum(1 for x in responses if x["response"] == "NO"),
+            }
+    finally:
+        cursor.close()
+        db.close()
+
+    return render_template("my_requests.html", requests=reqs)
+
+
+# ===========================================================================
+# Phase 3: Appointments, Pre-Booking Self-Check & Camp QR Mode
+# ===========================================================================
+@app.route("/appointments", methods=["GET"])
+def appointments_page():
+    slots = appt_mod.list_slots()
+    self_check_result = None
+    return render_template(
+        "appointments.html",
+        slots=slots,
+        self_check_result=self_check_result,
+        camp_code=None,
+        qr_svg=None,
     )
-    my_requests = cursor.fetchall()
-    cursor.close()
-    db.close()
-
-    return render_template("my_requests.html", my_requests=my_requests)
 
 
-@app.route('/get_notifications')
-def get_notifications():
-    if 'user_email' not in session:
-        return {"count": 0}
+@app.route("/appointments/self-check", methods=["POST"])
+def appointments_self_check():
+    """Stateless self-check: NEVER stores age/weight/illness/donation answers."""
+    age = _safe_int(request.form.get("age"), -1)
+    weight = _safe_float(request.form.get("weight"))
+    gender = request.form.get("gender")
+    last_don = request.form.get("last_donation_date") or None
+    recent_illness = request.form.get("recent_illness") in ("yes", "1", "true", "on")
 
-    email = session['user_email']
+    result = appt_mod.evaluate_self_check(
+        age=age if age >= 0 else None,
+        weight_kg=weight,
+        gender=gender,
+        last_donation_date=last_don,
+        recent_illness=recent_illness,
+    )
+    camp_code = request.form.get("camp_code") or None
+    slots = appt_mod.list_slots(camp_code=camp_code)
+    qr_svg = appt_mod.generate_qr_svg(f"{config.BASE_URL}/camp/{camp_code}") if camp_code else None
+    return render_template(
+        "appointments.html",
+        slots=slots,
+        self_check_result=result,
+        camp_code=camp_code,
+        qr_svg=qr_svg,
+    )
+
+
+@app.route("/appointments/book", methods=["POST"])
+def appointments_book():
+    if "user_email" not in session:
+        flash("Please log in as a donor to book an appointment.", "warning")
+        return redirect(url_for("login"))
+
+    slot_id = _safe_int(request.form.get("slot_id"), 0)
+    request_id = _safe_int(request.form.get("request_id"), 0) or None
+
     db = get_db()
-    cursor = db.cursor(dictionary=True)
+    cur = db.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT id, email FROM donors WHERE email = %s", (session["user_email"],))
+        donor = cur.fetchone()
+    finally:
+        cur.close()
+        db.close()
+    if not donor:
+        flash("Donor account not found.", "danger")
+        return redirect(url_for("login"))
 
-    cursor.execute("""
-        SELECT id FROM blood_requests
-        WHERE email=%s
-        ORDER BY created_at DESC LIMIT 1
-    """, (email,))
-    latest_req = cursor.fetchone()
+    res = appt_mod.book_slot(int(donor["id"]), donor["email"], slot_id, request_id=request_id)
+    if res["ok"]:
+        flash(f"Appointment #{res['appointment_id']} booked!", "success")
+    elif res["error"] == "slot_full":
+        flash("Sorry, that slot is already full.", "danger")
+    elif res["error"] == "double_booking":
+        flash("You already have an active booking for that slot.", "warning")
+    else:
+        flash("Could not book that slot.", "danger")
 
-    count = 0
-    if latest_req:
-        cursor.execute("""
-            SELECT COUNT(*) AS cnt FROM donor_responses
-            WHERE request_id=%s
-        """, (latest_req['id'],))
-        count = cursor.fetchone()['cnt']
-
-    cursor.close()
-    db.close()
-    return {"count": count}
+    camp_code = request.form.get("camp_code") or None
+    if camp_code:
+        return redirect(url_for("camp_view", camp_code=camp_code))
+    return redirect(url_for("appointments_page"))
 
 
-# -------- Donor Status --------
+@app.route("/appointments/<int:appt_id>/confirm", methods=["POST"])
+def appointments_confirm(appt_id):
+    if not session.get("admin") and "user_email" not in session:
+        return redirect(url_for("login"))
+    res = appt_mod.confirm_appointment(appt_id)
+    flash("Appointment confirmed." if res["ok"] else f"Error: {res.get('error')}", "success" if res["ok"] else "danger")
+    return redirect(url_for("admin_dashboard" if session.get("admin") else "dashboard"))
+
+
+@app.route("/appointments/<int:appt_id>/remind", methods=["POST"])
+def appointments_remind(appt_id):
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    res = appt_mod.remind_appointment(appt_id)
+    flash("Reminder sent to outbox." if res["ok"] else f"Error: {res.get('error')}", "info" if res["ok"] else "danger")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/appointments/<int:appt_id>/cancel", methods=["POST"])
+def appointments_cancel(appt_id):
+    if not session.get("admin") and "user_email" not in session:
+        return redirect(url_for("login"))
+    res = appt_mod.cancel_appointment(appt_id)
+    flash("Appointment cancelled." if res["ok"] else f"Error: {res.get('error')}", "warning" if res["ok"] else "danger")
+    return redirect(url_for("admin_dashboard" if session.get("admin") else "dashboard"))
+
+
+@app.route("/appointments/<int:appt_id>/no_show", methods=["POST"])
+def appointments_no_show(appt_id):
+    if not session.get("admin"):
+        return redirect(url_for("admin_login"))
+    res = appt_mod.mark_no_show(appt_id)
+    flash("Marked no-show." if res["ok"] else f"Error: {res.get('error')}", "warning" if res["ok"] else "danger")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/appointments/<int:appt_id>/reschedule", methods=["POST"])
+def appointments_reschedule(appt_id):
+    if not session.get("admin") and "user_email" not in session:
+        return redirect(url_for("login"))
+    new_slot_id = _safe_int(request.form.get("new_slot_id"), 0)
+    res = appt_mod.reschedule_appointment(appt_id, new_slot_id)
+    flash("Appointment rescheduled." if res["ok"] else f"Error: {res.get('error')}", "success" if res["ok"] else "danger")
+    return redirect(url_for("admin_dashboard" if session.get("admin") else "dashboard"))
+
+
+@app.route("/camp/<camp_code>")
+def camp_view(camp_code):
+    code = camp_code.strip().upper()
+    slots = appt_mod.list_slots(camp_code=code)
+    camp_url = f"{config.BASE_URL}/camp/{code}"
+    qr_svg = appt_mod.generate_qr_svg(camp_url)
+    return render_template(
+        "appointments.html",
+        slots=slots,
+        self_check_result=None,
+        camp_code=code,
+        camp_url=camp_url,
+        qr_svg=qr_svg,
+    )
+
+
+# ===========================================================================
+# Phase 4: Post-Donation Check-In (Signed Single-Use YES/NO Links)
+# ===========================================================================
+@app.route("/followup/checkin")
+def followup_checkin():
+    token_str = request.args.get("token", "").strip()
+    payload, err = consume_action_token(token_str, expected_purpose="FOLLOWUP_CHECKIN")
+    if err:
+        return (
+            render_template(
+                "action_result.html",
+                ok=False,
+                title="Check-In Link Rejected",
+                message=f"This check-in link could not be accepted ({err}). Contact {config.BLOOD_CENTRE_NAME} at {config.BLOOD_CENTRE_PHONE} if you need help.",
+            ),
+            400,
+        )
+    res = followup_mod.record_checkin_response(int(payload["followup_id"]), payload["response"])
+    if not res["ok"]:
+        return render_template("action_result.html", ok=False, title="Error", message="Follow-up record not found."), 404
+
+    if res["response"] == "NO":
+        # Strictly NO AI medical advice! Show blood centre contact number + staff flag notice.
+        msg = (
+            f"Thank you for letting us know. We have flagged blood centre staff to follow up with you.\n"
+            f"Please contact {res['blood_centre_name']} directly at {res['blood_centre_phone']} "
+            "(no automated medical advice is provided by this app)."
+        )
+    else:
+        msg = "Glad to hear you are feeling well! Thank you again for donating blood."
+    return render_template(
+        "action_result.html",
+        ok=True,
+        title="Check-In Recorded",
+        message=msg,
+        contact_phone=res["blood_centre_phone"] if res["response"] == "NO" else None,
+        staff_flagged=res["staff_flagged"],
+    )
+
+
+# ===========================================================================
+# Public Donor Status & Ticket Closure
+# ===========================================================================
 @app.route("/donor_status", methods=["GET", "POST"])
 def donor_status():
     request_data = None
     donors = []
-    star_donors = []
     summary = {"yes": 0, "no": 0}
     error = None
 
     db = get_db()
     cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT COUNT(*) AS total FROM donors WHERE blood_group IS NOT NULL")
+        total_donors = cursor.fetchone()["total"]
+        cursor.execute("SELECT COUNT(*) AS total FROM blood_requests")
+        total_requests = cursor.fetchone()["total"]
+        cursor.execute("SELECT COUNT(*) AS total FROM blood_requests WHERE status IN ('CLOSED','FULFILLED')")
+        successful_donations = cursor.fetchone()["total"]
+        cursor.execute("SELECT COUNT(*) AS total FROM blood_requests WHERE status IN ('PENDING_VERIFICATION','VERIFIED','MATCHING','OPEN')")
+        open_tickets = cursor.fetchone()["total"]
+        cursor.execute("SELECT COUNT(*) AS total FROM donor_responses WHERE response = 'YES'")
+        yes_responses = cursor.fetchone()["total"]
+        cursor.execute("SELECT COUNT(*) AS total FROM donor_responses WHERE response = 'NO'")
+        no_responses = cursor.fetchone()["total"]
 
-    cursor.execute("SELECT COUNT(*) AS total FROM donors WHERE blood_group IS NOT NULL")
-    total_donors = cursor.fetchone()["total"]
+        cursor.execute(
+            """
+            SELECT DISTINCT s.full_name AS name, s.blood_group, dr.donor_email
+            FROM donor_responses dr
+            JOIN blood_requests br ON dr.request_id = br.id
+            LEFT JOIN donors s ON dr.donor_email = s.email
+            WHERE dr.response = 'YES' AND br.status IN ('CLOSED', 'FULFILLED')
+            """
+        )
+        star_donors = cursor.fetchall()
 
-    cursor.execute("SELECT COUNT(*) AS total FROM blood_requests")
-    total_requests = cursor.fetchone()["total"]
-
-    cursor.execute("SELECT COUNT(*) AS total FROM blood_requests WHERE status='CLOSED'")
-    successful_donations = cursor.fetchone()["total"]
-
-    cursor.execute("""
-        SELECT DISTINCT s.full_name, s.phone, s.blood_group, dr.donor_email
-        FROM donor_responses dr
-        JOIN blood_requests br ON dr.request_id = br.id
-        LEFT JOIN donors s ON dr.donor_email = s.email
-        WHERE dr.response='YES' AND br.status='CLOSED'
-    """)
-    star_donors = cursor.fetchall()
-
-    if request.method == "POST":
-        ticket_id = request.form.get("ticket_id", "").strip()
-
-        cursor.execute("SELECT * FROM blood_requests WHERE ticket_id=%s", (ticket_id,))
-        request_data = cursor.fetchone()
-
-        if request_data:
-            cursor.execute("""
-                SELECT s.full_name, s.phone, s.blood_group, dr.donor_email, dr.response, dr.responded_at
-                FROM donor_responses dr
-                LEFT JOIN donors s ON dr.donor_email = s.email
-                WHERE dr.request_id=%s
-            """, (request_data["id"],))
-            donors = cursor.fetchall()
-
-            for d in donors:
-                if d["response"] == "YES":
-                    summary["yes"] += 1
-                elif d["response"] == "NO":
-                    summary["no"] += 1
-        else:
-            error = "❌ Invalid Ticket ID. Please try again."
-
-    cursor.close()
-    db.close()
+        if request.method == "POST":
+            ticket_id = (request.form.get("ticket_id") or "").strip().upper()
+            cursor.execute("SELECT * FROM blood_requests WHERE ticket_id = %s", (ticket_id,))
+            request_data = cursor.fetchone()
+            if request_data:
+                cursor.execute(
+                    """
+                    SELECT s.full_name, s.blood_group, dr.response, dr.responded_at
+                    FROM donor_responses dr
+                    LEFT JOIN donors s ON dr.donor_email = s.email
+                    WHERE dr.request_id = %s
+                    """,
+                    (request_data["id"],),
+                )
+                donors = cursor.fetchall()
+                summary["yes"] = sum(1 for d in donors if d["response"] == "YES")
+                summary["no"] = sum(1 for d in donors if d["response"] == "NO")
+            else:
+                error = "Invalid Ticket ID. Please try again."
+    finally:
+        cursor.close()
+        db.close()
 
     return render_template(
         "donor_status.html",
@@ -1069,121 +1372,87 @@ def donor_status():
         error=error,
         total_donors=total_donors,
         total_requests=total_requests,
-        successful_donations=successful_donations
+        successful_donations=successful_donations,
+        open_tickets=open_tickets,
+        closed_tickets=successful_donations,
+        yes_responses=yes_responses,
+        no_responses=no_responses,
     )
-
-
-# ---------------- Scheduler & Ticket Finalization ----------------
-scheduler = BackgroundScheduler()
-scheduler.start()
-
-
-def finalize_ticket(ticket_id, force=False):
-    db = get_db()
-    cursor = db.cursor(dictionary=True)
-
-    cursor.execute("SELECT * FROM blood_requests WHERE ticket_id=%s", (ticket_id,))
-    req = cursor.fetchone()
-    if not req or req["status"] == "CLOSED":
-        cursor.close()
-        db.close()
-        return
-
-    if not force and (datetime.now() - req["created_at"]) < timedelta(hours=48):
-        cursor.close()
-        db.close()
-        return
-
-    cursor.execute("UPDATE blood_requests SET status='CLOSED' WHERE ticket_id=%s", (ticket_id,))
-    db.commit()
-
-    send_email(
-        req["email"],
-        "🎫 Ticket Closed",
-        f"Dear {req['requester_name']},\n\nYour blood request (Ticket ID: {ticket_id}) has been CLOSED.\n\nThank you."
-    )
-
-    cursor.execute(
-        "SELECT donor_email, response FROM donor_responses WHERE request_id=%s",
-        (req["id"],)
-    )
-    donors = cursor.fetchall()
-    for d in donors:
-        send_email(
-            d["donor_email"],
-            "🎫 Ticket Closed",
-            f"Ticket ID {ticket_id} is now CLOSED. Response recorded: {d['response']}."
-        )
-
-    send_email(
-        "uitbloodbank@gmail.com",
-        "🎫 Ticket Closed Notification",
-        f"Ticket {ticket_id} was closed at {datetime.now()}."
-    )
-
-    cursor.close()
-    db.close()
 
 
 @app.route("/close_ticket/<int:ticket_id>", methods=["POST"])
 def close_ticket(ticket_id):
     db = get_db()
     cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT * FROM blood_requests WHERE id = %s", (ticket_id,))
+        req = cursor.fetchone()
+        if not req:
+            flash("Invalid ticket ID.", "danger")
+            return redirect(url_for("dashboard"))
 
-    cursor.execute("SELECT * FROM blood_requests WHERE id=%s", (ticket_id,))
-    req = cursor.fetchone()
-    if not req:
-        flash("❌ Invalid Ticket ID", "danger")
+        user_email = session.get("user_email")
+        is_admin = bool(session.get("admin"))
+        if not user_email and not is_admin:
+            flash("Login required to close ticket.", "warning")
+            return redirect(url_for("login"))
+
+        authorized = is_admin or (user_email == req["email"])
+        if not authorized and user_email:
+            cursor.execute(
+                "SELECT 1 FROM donor_responses WHERE request_id = %s AND donor_email = %s",
+                (req["id"], user_email),
+            )
+            authorized = cursor.fetchone() is not None
+
+        if authorized:
+            cursor.execute(
+                "UPDATE blood_requests SET status = 'CLOSED', closed_at = %s WHERE id = %s",
+                (datetime.now(), ticket_id),
+            )
+            db.commit()
+            flash("Ticket closed successfully.", "success")
+        else:
+            flash("You are not authorized to close this ticket.", "danger")
+    finally:
         cursor.close()
         db.close()
-        return redirect(url_for("dashboard"))
 
-    user_email = session.get("user_email")
-    if not user_email:
-        flash("⚠ Login required to close ticket", "warning")
-        cursor.close()
-        db.close()
-        return redirect(url_for("login"))
-
-    authorized = False
-    if user_email == req["email"]:
-        authorized = True
-    else:
-        cursor.execute(
-            "SELECT 1 FROM donor_responses WHERE request_id=%s AND donor_email=%s",
-            (req["id"], user_email)
-        )
-        if cursor.fetchone():
-            authorized = True
-
-    if authorized:
-        cursor.execute(
-            "UPDATE blood_requests SET status=%s WHERE id=%s",
-            ("CLOSED", ticket_id)
-        )
-        db.commit()
-        flash("✅ Ticket closed successfully!", "success")
-    else:
-        flash("❌ You are not authorized to close this ticket", "danger")
-
-    cursor.close()
-    db.close()
-
+    allowed_next = {"dashboard", "donor_status", "admin_dashboard", "my_requests"}
     next_page = request.args.get("next", "dashboard")
-    return redirect(url_for(next_page))
+    return redirect(url_for(next_page if next_page in allowed_next else "dashboard"))
+
+
+# ===========================================================================
+# Background Scheduler (Waves, Follow-ups, Ticket Auto-Close)
+# ===========================================================================
+scheduler = BackgroundScheduler()
+
+
+@scheduler.scheduled_job("interval", seconds=15)
+def scheduled_wave_processor():
+    try:
+        matching_mod.process_all_active_waves()
+    except Exception as exc:
+        print(f"[SCHEDULER] wave processor error: {exc}")
 
 
 @scheduler.scheduled_job("interval", hours=1)
-def auto_close_expired_tickets():
-    db = get_db()
-    cursor = db.cursor(dictionary=True)
-    cursor.execute("SELECT ticket_id FROM blood_requests WHERE status='OPEN'")
-    tickets = cursor.fetchall()
-    for t in tickets:
-        finalize_ticket(t["ticket_id"], force=False)
-    cursor.close()
-    db.close()
+def scheduled_followup_jobs():
+    try:
+        followup_mod.send_due_checkins()
+        followup_mod.send_due_eligibility_reminders()
+    except Exception as exc:
+        print(f"[SCHEDULER] followup job error: {exc}")
+
+
+if os.environ.get("DISABLE_SCHEDULER") != "1":
+    try:
+        scheduler.start()
+    except Exception as exc:
+        print(f"[SCHEDULER] start skipped: {exc}")
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True, use_reloader=False)
+    # Phase 0: debug defaults to False (set FLASK_DEBUG=1 only if intentionally debugging locally)
+    app.run(host="127.0.0.1", port=5000, debug=config.FLASK_DEBUG, use_reloader=False)
