@@ -171,3 +171,37 @@ CREATE TABLE IF NOT EXISTS followups (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (donor_id) REFERENCES donors(id) ON DELETE CASCADE
 );
+
+-- Feature 1 & 2: Synthetic demand forecasting, stock & camp history
+CREATE TABLE IF NOT EXISTS demand_history (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    week_start DATE NOT NULL,
+    blood_group VARCHAR(5) NOT NULL,
+    component VARCHAR(20) NOT NULL,
+    units_requested INT NOT NULL DEFAULT 0,
+    units_issued INT NOT NULL DEFAULT 0,
+    is_synthetic BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY unique_week_group_comp (week_start, blood_group, component)
+);
+
+CREATE TABLE IF NOT EXISTS blood_stock (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    blood_group VARCHAR(5) NOT NULL,
+    component VARCHAR(20) NOT NULL,
+    units_available INT NOT NULL DEFAULT 0,
+    is_synthetic BOOLEAN DEFAULT TRUE,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY unique_stock_group_comp (blood_group, component)
+);
+
+CREATE TABLE IF NOT EXISTS camp_history (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    place VARCHAR(255) NOT NULL,
+    camp_month INT NOT NULL,
+    camp_year INT NOT NULL,
+    units_collected INT NOT NULL DEFAULT 0,
+    is_synthetic BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY unique_camp_place_month_year (place, camp_month, camp_year)
+);

@@ -167,3 +167,37 @@ CREATE TABLE IF NOT EXISTS followups (
     created_at TEXT DEFAULT (datetime('now', 'localtime')),
     FOREIGN KEY (donor_id) REFERENCES donors(id) ON DELETE CASCADE
 );
+
+-- Feature 1 & 2: Synthetic demand forecasting, stock & camp history
+CREATE TABLE IF NOT EXISTS demand_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    week_start TEXT NOT NULL,
+    blood_group TEXT NOT NULL,
+    component TEXT NOT NULL,
+    units_requested INTEGER NOT NULL DEFAULT 0,
+    units_issued INTEGER NOT NULL DEFAULT 0,
+    is_synthetic INTEGER DEFAULT 1,
+    created_at TEXT DEFAULT (datetime('now', 'localtime')),
+    UNIQUE(week_start, blood_group, component)
+);
+
+CREATE TABLE IF NOT EXISTS blood_stock (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    blood_group TEXT NOT NULL,
+    component TEXT NOT NULL,
+    units_available INTEGER NOT NULL DEFAULT 0,
+    is_synthetic INTEGER DEFAULT 1,
+    updated_at TEXT DEFAULT (datetime('now', 'localtime')),
+    UNIQUE(blood_group, component)
+);
+
+CREATE TABLE IF NOT EXISTS camp_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    place TEXT NOT NULL,
+    camp_month INTEGER NOT NULL,
+    camp_year INTEGER NOT NULL,
+    units_collected INTEGER NOT NULL DEFAULT 0,
+    is_synthetic INTEGER DEFAULT 1,
+    created_at TEXT DEFAULT (datetime('now', 'localtime')),
+    UNIQUE(place, camp_month, camp_year)
+);

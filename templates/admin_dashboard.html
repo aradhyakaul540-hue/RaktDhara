@@ -34,6 +34,7 @@
       {% if demo_mode %}
         <a href="{{ url_for('outbox_view') }}" class="btn btn-info btn-sm fw-bold">Demo Outbox</a>
       {% endif %}
+      <a href="{{ url_for('insights.admin_insights') }}" class="btn btn-warning btn-sm fw-bold">Insights</a>
       <a href="{{ url_for('appointments_page') }}" class="btn btn-outline-info btn-sm">Appointments</a>
       <a href="{{ url_for('admin_feedback') }}" class="btn btn-outline-light btn-sm">Feedback Page</a>
       <a href="{{ url_for('admin_logout') }}" class="btn btn-danger btn-sm">Logout</a>
